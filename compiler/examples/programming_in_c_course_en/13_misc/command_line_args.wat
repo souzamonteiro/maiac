@@ -13,7 +13,7 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1056))
 
   ;; global stdin
   (global $stdin (mut i32) (i32.const 0))
@@ -24,8 +24,8 @@
   ;; global stderr
   (global $stderr (mut i32) (i32.const 0))
 
-  (data (i32.const 16) "argv[%d] = %s\0a\00")
-  (data (i32.const 32) "%s\0a\00")
+  (data (i32.const 1024) "argv[%d] = %s\0a\00")
+  (data (i32.const 1040) "%s\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $main)
 
@@ -88,7 +88,7 @@
         i32.eqz
         br_if $main_for_exit_0
         block $main_for_continue_1
-          i32.const 16
+          i32.const 1024
           f64.convert_i32_s
           local.get $__frame
           i32.const 12
@@ -156,7 +156,7 @@
         i32.eqz
         i32.eqz
         br_if $main_while_exit_3
-        i32.const 32
+        i32.const 1040
         f64.convert_i32_s
         local.get $__frame
         i32.const 16

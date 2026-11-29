@@ -15,7 +15,7 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1072))
 
   ;; global env
   (global $env (mut i32) (i32.const 0))
@@ -29,9 +29,9 @@
   ;; global stderr
   (global $stderr (mut i32) (i32.const 0))
 
-  (data (i32.const 16) "\00\00\00\00")
-  (data (i32.const 20) "PASS setjmp_longjmp\0a\00")
-  (data (i32.const 44) "ALL PASS\0a\00")
+  (data (i32.const 1024) "\00\00\00\00")
+  (data (i32.const 1028) "PASS setjmp_longjmp\0a\00")
+  (data (i32.const 1052) "ALL PASS\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $dive $main)
 
@@ -43,7 +43,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 16
+      i32.const 1024
       i32.load
       i32.const 7
       call $imp_longjmp
@@ -61,7 +61,7 @@
   ;; function main
   (func $main (result i32)
     (local $rc i32)
-    i32.const 16
+    i32.const 1024
     i32.load
     call $imp_setjmp
     local.tee $rc
@@ -82,7 +82,7 @@
       i32.eqz
       i32.eqz
       if
-        i32.const 20
+        i32.const 1028
         f64.convert_i32_s
         f64.const 0
         f64.const 0
@@ -93,7 +93,7 @@
         f64.const 0
         call $imp_printf
         drop
-        i32.const 44
+        i32.const 1052
         f64.convert_i32_s
         f64.const 0
         f64.const 0

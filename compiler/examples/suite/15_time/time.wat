@@ -17,7 +17,7 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1088))
 
   ;; global stdin
   (global $stdin (mut i32) (i32.const 0))
@@ -28,10 +28,10 @@
   ;; global stderr
   (global $stderr (mut i32) (i32.const 0))
 
-  (data (i32.const 16) "PASS time_basic\0a\00")
-  (data (i32.const 36) "%Y\00")
-  (data (i32.const 40) "PASS gmtime_strftime\0a\00")
-  (data (i32.const 64) "ALL PASS\0a\00")
+  (data (i32.const 1024) "PASS time_basic\0a\00")
+  (data (i32.const 1044) "%Y\00")
+  (data (i32.const 1048) "PASS gmtime_strftime\0a\00")
+  (data (i32.const 1072) "ALL PASS\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $main)
 
@@ -113,7 +113,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 16
+      i32.const 1024
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -136,7 +136,7 @@
       i32.const 20
       i32.add
       i32.const 32
-      i32.const 36
+      i32.const 1044
       local.get $__frame
       i32.const 16
       i32.add
@@ -152,7 +152,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 40
+      i32.const 1048
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -164,7 +164,7 @@
       call $imp_printf
       drop
     end
-    i32.const 64
+    i32.const 1072
     f64.convert_i32_s
     f64.const 0
     f64.const 0

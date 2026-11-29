@@ -13,7 +13,7 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1152))
 
   ;; global stdin
   (global $stdin (mut i32) (i32.const 0))
@@ -24,12 +24,12 @@
   ;; global stderr
   (global $stderr (mut i32) (i32.const 0))
 
-  (data (i32.const 16) "PASS pointer_read\0a\00")
-  (data (i32.const 36) "PASS pointer_arith\0a\00")
-  (data (i32.const 56) "PASS pointer_to_pointer\0a\00")
-  (data (i32.const 84) "PASS pointer_array\0a\00")
-  (data (i32.const 104) "PASS pointer_write\0a\00")
-  (data (i32.const 124) "ALL PASS\0a\00")
+  (data (i32.const 1024) "PASS pointer_read\0a\00")
+  (data (i32.const 1044) "PASS pointer_arith\0a\00")
+  (data (i32.const 1064) "PASS pointer_to_pointer\0a\00")
+  (data (i32.const 1092) "PASS pointer_array\0a\00")
+  (data (i32.const 1112) "PASS pointer_write\0a\00")
+  (data (i32.const 1132) "ALL PASS\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $main)
 
@@ -122,7 +122,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 16
+      i32.const 1024
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -147,7 +147,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 36
+      i32.const 1044
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -179,7 +179,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 56
+      i32.const 1064
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -289,7 +289,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 84
+      i32.const 1092
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -331,7 +331,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 104
+      i32.const 1112
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -343,7 +343,7 @@
       call $imp_printf
       drop
     end
-    i32.const 124
+    i32.const 1132
     f64.convert_i32_s
     f64.const 0
     f64.const 0

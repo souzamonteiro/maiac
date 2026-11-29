@@ -13,7 +13,7 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1120))
 
   ;; global COLOR_RED
   (global $COLOR_RED i32 (i32.const 0))
@@ -33,12 +33,12 @@
   ;; global stderr
   (global $stderr (mut i32) (i32.const 0))
 
-  (data (i32.const 16) "PASS struct_point\0a\00")
-  (data (i32.const 36) "PASS nested_struct\0a\00")
-  (data (i32.const 56) "PASS union_int\0a\00")
-  (data (i32.const 72) "\06\00\00\00")
-  (data (i32.const 76) "PASS enum_value\0a\00")
-  (data (i32.const 96) "ALL PASS\0a\00")
+  (data (i32.const 1024) "PASS struct_point\0a\00")
+  (data (i32.const 1044) "PASS nested_struct\0a\00")
+  (data (i32.const 1064) "PASS union_int\0a\00")
+  (data (i32.const 1080) "\06\00\00\00")
+  (data (i32.const 1084) "PASS enum_value\0a\00")
+  (data (i32.const 1104) "ALL PASS\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $main)
 
@@ -110,7 +110,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 16
+      i32.const 1024
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -205,7 +205,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 36
+      i32.const 1044
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -239,7 +239,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 56
+      i32.const 1064
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -254,7 +254,7 @@
     local.get $__frame
     i32.const 40
     i32.add
-    i32.const 72
+    i32.const 1080
     i32.load
     local.set $__tmp_i32
     local.get $__tmp_i32
@@ -270,7 +270,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 76
+      i32.const 1084
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -282,7 +282,7 @@
       call $imp_printf
       drop
     end
-    i32.const 96
+    i32.const 1104
     f64.convert_i32_s
     f64.const 0
     f64.const 0

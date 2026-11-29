@@ -17,7 +17,7 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1200))
 
   ;; global stdin
   (global $stdin (mut i32) (i32.const 0))
@@ -28,21 +28,21 @@
   ;; global stderr
   (global $stderr (mut i32) (i32.const 0))
 
-  (data (i32.const 16) "first\00")
-  (data (i32.const 24) "second\00")
-  (data (i32.const 32) "third\00")
-  (data (i32.const 40) "\00")
-  (data (i32.const 44) "PASS strlen_empty\0a\00")
-  (data (i32.const 64) "abc\00")
-  (data (i32.const 68) "PASS strcmp_eq\0a\00")
-  (data (i32.const 84) "foo\00")
-  (data (i32.const 88) "bar\00")
-  (data (i32.const 92) "foobar\00")
-  (data (i32.const 100) "PASS strcat\0a\00")
-  (data (i32.const 116) "PASS strlen_simple_total\0a\00")
-  (data (i32.const 144) "mississippi\00")
-  (data (i32.const 156) "PASS char_count\0a\00")
-  (data (i32.const 176) "ALL PASS\0a\00")
+  (data (i32.const 1024) "first\00")
+  (data (i32.const 1032) "second\00")
+  (data (i32.const 1040) "third\00")
+  (data (i32.const 1048) "\00")
+  (data (i32.const 1052) "PASS strlen_empty\0a\00")
+  (data (i32.const 1072) "abc\00")
+  (data (i32.const 1076) "PASS strcmp_eq\0a\00")
+  (data (i32.const 1092) "foo\00")
+  (data (i32.const 1096) "bar\00")
+  (data (i32.const 1100) "foobar\00")
+  (data (i32.const 1108) "PASS strcat\0a\00")
+  (data (i32.const 1124) "PASS strlen_simple_total\0a\00")
+  (data (i32.const 1152) "mississippi\00")
+  (data (i32.const 1164) "PASS char_count\0a\00")
+  (data (i32.const 1184) "ALL PASS\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $strlen_simple $char_count $main)
 
@@ -267,7 +267,7 @@
     i32.const 4
     i32.mul
     i32.add
-    i32.const 16
+    i32.const 1024
     local.set $__tmp_i32
     local.get $__tmp_i32
     i32.store
@@ -280,7 +280,7 @@
     i32.const 4
     i32.mul
     i32.add
-    i32.const 24
+    i32.const 1032
     local.set $__tmp_i32
     local.get $__tmp_i32
     i32.store
@@ -293,20 +293,20 @@
     i32.const 4
     i32.mul
     i32.add
-    i32.const 32
+    i32.const 1040
     local.set $__tmp_i32
     local.get $__tmp_i32
     i32.store
     local.get $__tmp_i32
     drop
-    i32.const 40
+    i32.const 1048
     call $imp_strlen
     i32.const 0
     i32.eq
     i32.eqz
     i32.eqz
     if
-      i32.const 44
+      i32.const 1052
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -318,15 +318,15 @@
       call $imp_printf
       drop
     end
-    i32.const 64
-    i32.const 64
+    i32.const 1072
+    i32.const 1072
     call $imp_strcmp
     i32.const 0
     i32.eq
     i32.eqz
     i32.eqz
     if
-      i32.const 68
+      i32.const 1076
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -341,26 +341,26 @@
     local.get $__frame
     i32.const 12
     i32.add
-    i32.const 84
+    i32.const 1092
     call $imp_strcpy
     drop
     local.get $__frame
     i32.const 12
     i32.add
-    i32.const 88
+    i32.const 1096
     call $imp_strcat
     drop
     local.get $__frame
     i32.const 12
     i32.add
-    i32.const 92
+    i32.const 1100
     call $imp_strcmp
     i32.const 0
     i32.eq
     i32.eqz
     i32.eqz
     if
-      i32.const 100
+      i32.const 1108
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -418,7 +418,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 116
+      i32.const 1124
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -430,7 +430,7 @@
       call $imp_printf
       drop
     end
-    i32.const 144
+    i32.const 1152
     i32.const 115
     call $char_count
     i32.const 4
@@ -438,7 +438,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 156
+      i32.const 1164
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -450,7 +450,7 @@
       call $imp_printf
       drop
     end
-    i32.const 176
+    i32.const 1184
     f64.convert_i32_s
     f64.const 0
     f64.const 0

@@ -13,7 +13,7 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1104))
 
   ;; global stdin
   (global $stdin (mut i32) (i32.const 0))
@@ -24,10 +24,10 @@
   ;; global stderr
   (global $stderr (mut i32) (i32.const 0))
 
-  (data (i32.const 16) "PASS array_sum\0a\00")
-  (data (i32.const 32) "PASS matrix_trace\0a\00")
-  (data (i32.const 52) "PASS bubble_sort\0a\00")
-  (data (i32.const 72) "ALL PASS\0a\00")
+  (data (i32.const 1024) "PASS array_sum\0a\00")
+  (data (i32.const 1040) "PASS matrix_trace\0a\00")
+  (data (i32.const 1060) "PASS bubble_sort\0a\00")
+  (data (i32.const 1080) "ALL PASS\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $sum_array $bubble_sort $main)
 
@@ -478,7 +478,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 16
+      i32.const 1024
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -698,7 +698,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 32
+      i32.const 1040
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -811,7 +811,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 52
+      i32.const 1060
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -823,7 +823,7 @@
       call $imp_printf
       drop
     end
-    i32.const 72
+    i32.const 1080
     f64.convert_i32_s
     f64.const 0
     f64.const 0

@@ -18,7 +18,7 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1088))
 
   ;; global stdin
   (global $stdin (mut i32) (i32.const 0))
@@ -29,11 +29,11 @@
   ;; global stderr
   (global $stderr (mut i32) (i32.const 0))
 
-  (data (i32.const 16) "suite_stdio.txt\00")
-  (data (i32.const 32) "w+\00")
-  (data (i32.const 36) "abc\00")
-  (data (i32.const 40) "PASS stdio_file\0a\00")
-  (data (i32.const 60) "ALL PASS\0a\00")
+  (data (i32.const 1024) "suite_stdio.txt\00")
+  (data (i32.const 1040) "w+\00")
+  (data (i32.const 1044) "abc\00")
+  (data (i32.const 1048) "PASS stdio_file\0a\00")
+  (data (i32.const 1068) "ALL PASS\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $main)
 
@@ -58,8 +58,8 @@
     local.get $__frame
     i32.const 0
     i32.add
-    i32.const 16
-    i32.const 32
+    i32.const 1024
+    i32.const 1040
     call $imp_fopen
     local.set $__tmp_i32
     local.get $__tmp_i32
@@ -83,7 +83,7 @@
       global.set $__stack_ptr
       return
     end
-    i32.const 36
+    i32.const 1044
     i32.const 1
     i32.const 3
     local.get $__frame
@@ -167,7 +167,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 40
+      i32.const 1048
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -179,7 +179,7 @@
       call $imp_printf
       drop
     end
-    i32.const 60
+    i32.const 1068
     f64.convert_i32_s
     f64.const 0
     f64.const 0

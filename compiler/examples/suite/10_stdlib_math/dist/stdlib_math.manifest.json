@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-19T00:49:13.002Z",
+  "generatedAt": "2026-11-27T18:30:43.336Z",
   "input": "/home/roberto/projects/maiac/compiler/examples/suite/10_stdlib_math/stdlib_math.c",
   "outDir": "/home/roberto/projects/maiac/compiler/examples/suite/10_stdlib_math/dist",
   "appName": "stdlib_math",

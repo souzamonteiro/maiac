@@ -15,18 +15,18 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1088))
 
-  (data (i32.const 16) "PASS host_console_log\00")
-  (data (i32.const 40) "PASS host_math_sqrt\00")
-  (data (i32.const 60) "ALL PASS\00")
+  (data (i32.const 1024) "PASS host_console_log\00")
+  (data (i32.const 1048) "PASS host_math_sqrt\00")
+  (data (i32.const 1068) "ALL PASS\00")
 
   (elem (table $fn_table) (i32.const 0) func $main)
 
   ;; function main
   (func $main (result i32)
     (local $root f64)
-    i32.const 16
+    i32.const 1024
     call $imp___console__log
     drop
     f64.const 144
@@ -40,11 +40,11 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 40
+      i32.const 1048
       call $imp___console__log
       drop
     end
-    i32.const 60
+    i32.const 1068
     call $imp___console__log
     drop
     i32.const 0
