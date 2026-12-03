@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-27T18:30:43.850Z",
+  "generatedAt": "2026-11-30T18:01:36.336Z",
   "input": "/home/roberto/projects/maiac/compiler/examples/suite/14_stdarg/stdarg.c",
   "outDir": "/home/roberto/projects/maiac/compiler/examples/suite/14_stdarg/dist",
   "appName": "stdarg",
