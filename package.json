@@ -19,6 +19,7 @@
     "grammar/C.ebnf",
     "src/runtime/*.js",
     "lib/*.wasm",
+    "tools/build-c-parser.js",
     "tools/build-c-parser.sh",
     "tools/build-libs.js",
     "tools/create-dist.js",
@@ -28,8 +29,8 @@
   "scripts": {
     "test": "node compiler/tests/test-all.js",
     "test:maiaregex": "node compiler/tests/test-maiaregex.js",
-    "test:full": "bash tools/run-full-tests.sh",
-    "build:parser": "bash tools/build-c-parser.sh",
+    "test:full": "node tools/run-full-tests.js",
+    "build:parser": "node tools/build-c-parser.js",
     "build:libs": "node tools/build-libs.js",
     "dist:create": "node tools/webc.js --dist",
     "bench:native-vs-import": "node tools/benchmarks/native-vs-import.js",
