@@ -861,19 +861,34 @@ function expandMacros(source, macros) {
   return text;
 }
 
+function isPrepIdentCode(chVal) {
+  const v = chVal | 0;
+  return (v >= 65 && v <= 90)
+    || (v >= 97 && v <= 122)
+    || (v >= 48 && v <= 57)
+    || v === 95;
+}
+
+function isPrepSpaceCode(chVal) {
+  const v = chVal | 0;
+  return v === 32 || v === 9 || v === 10 || v === 13 || v === 11 || v === 12;
+}
+
 function previousIdentifierAt(text, index) {
-  let cursor = (index | 0) - 1;
-  while (cursor >= 0 && /\s/.test(text[cursor])) {
+  const s = String(text || '');
+  const idx = index | 0;
+  let cursor = idx - 1;
+  while (cursor >= 0 && isPrepSpaceCode(s.charCodeAt(cursor))) {
     cursor -= 1;
   }
-  if (cursor < 0 || !/[A-Za-z0-9_]/.test(text[cursor])) {
+  if (cursor < 0 || !isPrepIdentCode(s.charCodeAt(cursor))) {
     return '';
   }
   const end = cursor + 1;
-  while (cursor >= 0 && /[A-Za-z0-9_]/.test(text[cursor])) {
+  while (cursor >= 0 && isPrepIdentCode(s.charCodeAt(cursor))) {
     cursor -= 1;
   }
-  return text.slice(cursor + 1, end);
+  return s.slice(cursor + 1, end);
 }
 
 function preprocessCSource(source, options = {}) {
@@ -1079,11 +1094,13 @@ function preprocessCSource(source, options = {}) {
       if (allowTypedefSubstitution && strippedKeywords.has(identifier)) {
         result += ' '.repeat(identifier.length);
       } else if (allowTypedefSubstitution && typedefAliases.has(identifier)) {
-        const replacement = typedefAliases.get(identifier);
+        let replacement = '';
+        const rawRepl = typedefAliases.get(identifier);
+        if (rawRepl) replacement = rawRepl;
         const previousIdentifier = previousIdentifierAt(text, index);
-        const beginsWithStruct = typeof replacement === 'string' && replacement.startsWith('struct ');
-        const beginsWithUnion = typeof replacement === 'string' && replacement.startsWith('union ');
-        const beginsWithEnum = typeof replacement === 'string' && replacement.startsWith('enum ');
+        const beginsWithStruct = replacement.startsWith('struct ');
+        const beginsWithUnion = replacement.startsWith('union ');
+        const beginsWithEnum = replacement.startsWith('enum ');
         if ((beginsWithStruct && previousIdentifier === 'struct') ||
             (beginsWithUnion && previousIdentifier === 'union') ||
             (beginsWithEnum && previousIdentifier === 'enum')) {
