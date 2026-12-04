@@ -1,6 +1,7 @@
 'use strict';
 
-function indent(text, level = 1) {
+function indent(text, level) {
+  if (!level) level = 1;
   const padding = '  '.repeat(level);
   return String(text)
     .split('\n')
@@ -11,23 +12,24 @@ function indent(text, level = 1) {
 function renderGlobal(globalDef) {
   const typeExpr = globalDef.mutable === false
     ? globalDef.watType
-    : `(mut ${globalDef.watType})`;
-  const initExpr = globalDef.initExpression || `(${globalDef.watType}.const 0)`;
+    : '(mut ' + globalDef.watType + ')';
+  const initExpr = globalDef.initExpression || ('(' + globalDef.watType + '.const 0)');
   return [
-    `  ;; global ${globalDef.name}`,
-    `  (global $${globalDef.name} ${typeExpr} ${initExpr})`
+    '  ;; global ' + globalDef.name,
+    '  (global $' + globalDef.name + ' ' + typeExpr + ' ' + initExpr + ')'
   ].join('\n');
 }
 
 function renderImport(importDef) {
   const params = Array.isArray(importDef.paramTypes) && importDef.paramTypes.length > 0
-    ? ` (param ${importDef.paramTypes.join(' ')})`
+    ? ' (param ' + importDef.paramTypes.join(' ') + ')'
     : '';
-  const result = importDef.resultType ? ` (result ${importDef.resultType})` : '';
-  return `  (import "${importDef.module}" "${importDef.field}" (func $${importDef.internalName}${params}${result}))`;
+  const result = importDef.resultType ? ' (result ' + importDef.resultType + ')' : '';
+  return '  (import "' + importDef.module + '" "' + importDef.field + '" (func $' + importDef.internalName + params + result + '))';
 }
 
-function renderInstructionLines(instructions, baseIndent = 2) {
+function renderInstructionLines(instructions, baseIndent) {
+  if (!baseIndent) baseIndent = 2;
   const lines = [];
   let indentLevel = baseIndent;
 
@@ -52,76 +54,90 @@ function renderInstructionLines(instructions, baseIndent = 2) {
 }
 
 function renderFunction(functionDef) {
-  const signatureParts = [`(func $${functionDef.name}`];
+  const signatureParts = ['(func $' + functionDef.name];
 
   for (const param of functionDef.params || []) {
-    signatureParts.push(`(param $${param.name} ${param.watType})`);
+    signatureParts.push('(param $' + param.name + ' ' + param.watType + ')');
   }
 
   if (functionDef.resultType) {
-    signatureParts.push(`(result ${functionDef.resultType})`);
+    signatureParts.push('(result ' + functionDef.resultType + ')');
   }
 
   const lines = [
-    `  ;; function ${functionDef.name}`,
-    `  ${signatureParts.join(' ')}`
+    '  ;; function ' + functionDef.name,
+    '  ' + signatureParts.join(' ')
   ];
 
   for (const local of functionDef.locals || []) {
-    lines.push(`    (local $${local.name} ${local.watType})`);
+    lines.push('    (local $' + local.name + ' ' + local.watType + ')');
   }
 
   const bodyInstructions = functionDef.instructions && functionDef.instructions.length > 0
     ? functionDef.instructions
     : ['nop'];
 
-  lines.push(...renderInstructionLines(bodyInstructions, 2));
+  const rendered = renderInstructionLines(bodyInstructions, 2);
+  for (let i = 0; i < rendered.length; i++) {
+    lines.push(rendered[i]);
+  }
 
   lines.push('  )');
   return lines.join('\n');
 }
 
-function escapeWatData(bytes = []) {
-  return bytes
-    .map((value) => {
-      const byte = Number(value) & 0xFF;
-      if (byte >= 0x20 && byte <= 0x7E && byte !== 0x22 && byte !== 0x5C) {
-        return String.fromCharCode(byte);
-      }
-      return `\\${byte.toString(16).padStart(2, '0')}`;
-    })
-    .join('');
+function escapeWatData(bytes) {
+  if (!bytes) bytes = [];
+  const hexDigits = ['0','1','2','3','4','5','6','7','8','9','a','b','c','d','e','f'];
+  const out = [];
+  for (let i = 0; i < bytes.length; i++) {
+    const byte = Number(bytes[i]) & 0xFF;
+    if (byte >= 0x20 && byte <= 0x7E && byte !== 0x22 && byte !== 0x5C) {
+      out.push(String.fromCharCode(byte));
+    } else {
+      const h1 = hexDigits[(byte >> 4) & 0xF];
+      const h2 = hexDigits[byte & 0xF];
+      out.push(`\\${h1}${h2}`);
+    }
+  }
+  return out.join('');
 }
 
 function renderDataSegment(segment) {
-  return `  (data (i32.const ${segment.offset || 0}) "${escapeWatData(segment.bytes || [])}")`;
+  const off = (segment.offset || 0) | 0;
+  return `  (data (i32.const ${off}) "${escapeWatData(segment.bytes || [])}")`;
 }
 
 function renderExport(exportDef) {
-  return `  (export "${exportDef.exportName}" (${exportDef.kind} $${exportDef.internalName}))`;
+  return '  (export "' + exportDef.exportName + '" (' + exportDef.kind + ' $' + exportDef.internalName + '))';
 }
 
 function renderType(typeDef) {
   const params = Array.isArray(typeDef.paramTypes) && typeDef.paramTypes.length > 0
-    ? ` (param ${typeDef.paramTypes.join(' ')})`
+    ? ' (param ' + typeDef.paramTypes.join(' ') + ')'
     : '';
-  const result = typeDef.resultType ? ` (result ${typeDef.resultType})` : '';
-  return `  (type (func${params}${result}))`;
+  const result = typeDef.resultType ? (' (result ' + typeDef.resultType + ')') : '';
+  return '  (type (func' + params + result + '))';
 }
 
 function renderTable(tableDef) {
-  const min = Number.isInteger(tableDef.min) ? tableDef.min : 0;
-  const max = Number.isInteger(tableDef.max) ? ` ${tableDef.max}` : '';
-  const name = tableDef.name ? ` $${tableDef.name}` : '';
-  return `  (table${name} ${min}${max} funcref)`;
+  const min = tableDef.min ? (tableDef.min | 0) : 0;
+  const max = tableDef.max ? (' ' + (tableDef.max | 0)) : '';
+  const name = tableDef.name ? (' $' + tableDef.name) : '';
+  return '  (table' + name + ' ' + min + max + ' funcref)';
 }
 
 function renderElement(elementDef) {
-  const target = elementDef.tableName ? `(table $${elementDef.tableName}) ` : '';
-  const offset = Number.isInteger(elementDef.offset) ? elementDef.offset : 0;
-  const functions = Array.isArray(elementDef.functionNames) && elementDef.functionNames.length > 0
-    ? elementDef.functionNames.map((name) => `$${name}`).join(' ')
-    : '';
+  const target = elementDef.tableName ? ('(table $' + elementDef.tableName + ') ') : '';
+  const offset = elementDef.offset ? (elementDef.offset | 0) : 0;
+  const fnNames = elementDef.functionNames;
+  const fnParts = [];
+  if (Array.isArray(fnNames) && fnNames.length > 0) {
+    for (let i = 0; i < fnNames.length; i++) {
+      fnParts.push(`$${fnNames[i]}`);
+    }
+  }
+  const functions = fnParts.join(' ');
   return `  (elem ${target}(i32.const ${offset}) func ${functions})`;
 }
 
@@ -146,7 +162,10 @@ function renderModule(moduleDef) {
   }
 
   if (moduleDef.memories && moduleDef.memories.length > 0) {
-    sections.push(moduleDef.memories.map((memory) => `  (memory $${memory.name} ${memory.pages || 1})`).join('\n'));
+    sections.push(moduleDef.memories.map((memory) => {
+      const pages = (memory.pages || 1) | 0;
+      return `  (memory $${memory.name} ${pages})`;
+    }).join('\n'));
   }
 
   if (moduleDef.tables && moduleDef.tables.length > 0) {

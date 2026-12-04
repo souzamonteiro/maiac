@@ -23,23 +23,26 @@ const SUPPORTED_BACKENDS = {
   wat: emitWatFromModule
 };
 
-class CompilationError extends Error {
-  constructor(message, nodeName = null) {
-    super(nodeName ? `${message} (${nodeName})` : message);
-    this.name = 'CompilationError';
-  }
+function CompilationError(message, nodeName) {
+  const err = new Error(nodeName ? (message + ' (' + nodeName + ')') : message);
+  err.name = 'CompilationError';
+  return err;
 }
 
 function getNodeName(node) {
   return node && node.kind === 'nonterminal' ? String(node.name || '').trim() : null;
 }
 
-function isNonterminal(node, name = null) {
-  return !!node && node.kind === 'nonterminal' && (!name || getNodeName(node) === name);
+function isNonterminal(node, name) {
+  if (!node || node.kind !== 'nonterminal') return 0;
+  if (!name) return 1;
+  return getNodeName(node) === name ? 1 : 0;
 }
 
-function isTerminal(node, token = null) {
-  return !!node && node.kind === 'terminal' && (!token || node.token === token);
+function isTerminal(node, token) {
+  if (!node || node.kind !== 'terminal') return 0;
+  if (!token) return 1;
+  return node.token === token ? 1 : 0;
 }
 
 function childNodes(node) {
@@ -72,7 +75,8 @@ function findFirst(node, predicate) {
   return null;
 }
 
-function findAll(node, predicate, results = []) {
+function findAll(node, predicate, results) {
+  if (!results) results = [];
   if (!node) return results;
   if (predicate(node)) results.push(node);
   for (const child of childNodes(node)) {
@@ -94,8 +98,10 @@ function sanitizeIdentifier(name) {
 }
 
 function alignTo(value, alignment) {
-  const safeAlignment = Math.max(1, alignment || 1);
-  return Math.ceil(value / safeAlignment) * safeAlignment;
+  const safeAlignment = Math.max(1, alignment || 1) | 0;
+  const v = value | 0;
+  const rem = v % safeAlignment;
+  return rem === 0 ? v : (v + (safeAlignment - rem));
 }
 
 function countPointerDepthInDeclarator(declaratorNode) {
@@ -105,26 +111,28 @@ function countPointerDepthInDeclarator(declaratorNode) {
   ).length;
 }
 
-function getTypeSize(watType = 'i32') {
-  switch (watType) {
-    case 'i64':
-    case 'f64':
+function getTypeSize(watType) {
+  if (!watType) watType = 'i32';
+  const __sw_107 = watType;
+  if (__sw_107 === 'i64' || __sw_107 === 'f64') {
       return 8;
-    case 'i8':
+  }
+  else if (__sw_107 === 'i8') {
       return 1;
-    default:
+  }
+  else {
       return 4;
   }
 }
 
-function getDimensionProduct(dimensions = []) {
-  const validDimensions = Array.isArray(dimensions)
-    ? dimensions.filter((value) => Number.isInteger(value) && value > 0)
-    : [];
-
-  return validDimensions.length > 0
-    ? validDimensions.reduce((product, value) => product * value, 1)
-    : 1;
+function getDimensionProduct(dimensions) {
+  if (!dimensions || !Array.isArray(dimensions)) return 1;
+  let product = 1;
+  for (let i = 0; i < dimensions.length; i++) {
+    const v = dimensions[i] | 0;
+    if (v > 0) product = product * v;
+  }
+  return product;
 }
 
 function getSymbolArrayDimensions(symbol) {
@@ -326,7 +334,7 @@ function extractStructFieldDefinitions(structDeclarationList, moduleModel = null
         hasParameterTypeList: !!declaratorInfo.hasParameterTypeList,
         hasIdentifierList: !!declaratorInfo.hasIdentifierList,
         isVoidParameterList: !!declaratorInfo.isVoidParameterList,
-        arrayLength: isArray ? (arrayDimensions[0] ?? null) : null,
+        arrayLength: isArray ? (arrayDimensions.length > 0 ? arrayDimensions[0] : null) : null,
         arrayDimensions
       });
     }
@@ -413,7 +421,8 @@ function registerStructLayout(layout, moduleModel, explicitName = null) {
   return layout;
 }
 
-function finalizeStructLayout(layout, moduleModel, seenLayouts = new Set()) {
+function finalizeStructLayout(layout, moduleModel, seenLayouts) {
+  if (!seenLayouts) seenLayouts = new Set();
   if (!layout || !moduleModel || seenLayouts.has(layout)) {
     return layout || null;
   }
@@ -440,7 +449,8 @@ function finalizeStructLayout(layout, moduleModel, seenLayouts = new Set()) {
   return layout;
 }
 
-function resolveStructLayout(structName, moduleModel, inlineLayout = null, seenLayouts = new Set()) {
+function resolveStructLayout(structName, moduleModel, inlineLayout, seenLayouts) {
+  if (!seenLayouts) seenLayouts = new Set();
   if (!moduleModel) {
     return inlineLayout || null;
   }
@@ -533,7 +543,7 @@ function resolveMemberAccess(name, context) {
       throw new CompilationError(`Unknown struct field '${fieldName}' on '${parts.slice(0, index).join('.')}'`, context.function.sourceName);
     }
 
-    addressInstructions = addressInstructions.concat(`i32.const ${field.offset}`, 'i32.add');
+    addressInstructions = [...addressInstructions, `i32.const ${field.offset | 0}`, 'i32.add'];
     const nextPart = parts[index + 1] || null;
 
     if (nextPart === '__arrow__') {
@@ -743,7 +753,8 @@ function encodeI32WordsAsBytes(values) {
   return bytes;
 }
 
-function findTypeSpecifierNode(specifierNode, targetName, visited = new Set()) {
+function findTypeSpecifierNode(specifierNode, targetName, visited) {
+  if (!visited) visited = new Set();
   if (!specifierNode || visited.has(specifierNode)) {
     return null;
   }
@@ -786,10 +797,16 @@ function extractBuiltinType(specifierNode) {
   const builtinTypes = findAll(specifierNode, (candidate) => isNonterminal(candidate, 'builtinTypeSpecifier'));
   if (builtinTypes.length === 0) return 'int';
 
-  const keywords = builtinTypes.flatMap((builtinType) => findAll(
-    builtinType,
-    (candidate) => candidate && candidate.kind === 'terminal' && /^TOKEN_[A-Za-z]/.test(candidate.token)
-  ).map((terminal) => terminal.value));
+  const keywords = [];
+  for (let i = 0; i < builtinTypes.length; i++) {
+    const terms = findAll(
+      builtinTypes[i],
+      (candidate) => candidate && candidate.kind === 'terminal' && /^TOKEN_[A-Za-z]/.test(candidate.token)
+    );
+    for (let j = 0; j < terms.length; j++) {
+      keywords.push(terms[j].value);
+    }
+  }
 
   return keywords.join(' ').trim() || 'int';
 }
@@ -818,7 +835,9 @@ function toWatType(t) {
   return t === 'i8' ? 'i32' : (t || 'i32');
 }
 
-function selectCommonWatType(leftType = 'i32', rightType = 'i32') {
+function selectCommonWatType(leftType, rightType) {
+  if (!leftType) leftType = 'i32';
+  if (!rightType) rightType = 'i32';
   if (leftType === rightType) return leftType;
   if (leftType === 'f64' || rightType === 'f64') return 'f64';
   if (leftType === 'f32' || rightType === 'f32') return 'f32';
@@ -899,7 +918,9 @@ function inferResultTypeFromInstructions(instructions, context = null) {
   return null;
 }
 
-function coerceInstructionsToType(instructions, sourceType = 'i32', targetType = 'i32', context = null) {
+function coerceInstructionsToType(instructions, sourceType, targetType, context) {
+  if (!sourceType) sourceType = 'i32';
+  if (!targetType) targetType = 'i32';
   const from = inferResultTypeFromInstructions(instructions, context) || sourceType || targetType || 'i32';
   const to = targetType || from || 'i32';
 
@@ -1032,9 +1053,10 @@ function getSizeOfExpressionNode(node, context) {
   // sizeof observes the dereferenced aggregate type without evaluating it.
   // Descending to its identifier would measure the pointer instead.
   if (isNonterminal(stringOperand, 'unaryExpression')) {
-    const operator = firstNonterminal(stringOperand, 'unaryOperator');
-    if (operator && firstTerminal(operator)?.token === 'TOKEN__2A_') {
-      const operand = nonterminalChildren(stringOperand).find(child => child !== operator);
+    const opNode = firstNonterminal(stringOperand, 'unaryOperator');
+    const opTerm = opNode ? firstTerminal(opNode) : null;
+    if (opTerm && opTerm.token === 'TOKEN__2A_') {
+      const operand = nonterminalChildren(stringOperand).find(child => child !== opNode);
       const layout = inferStructPointeeLayout(operand, context);
       if (layout) return layout.size || 4;
     }
@@ -1053,7 +1075,8 @@ function getSizeOfExpressionNode(node, context) {
   return getTypeSize(inferExpressionType(node, context) || 'i32');
 }
 
-function evaluateConstantExpression(node, constants = new Map()) {
+function evaluateConstantExpression(node, constants) {
+  if (!constants) constants = new Map();
   if (!node) {
     return 0;
   }
@@ -1097,9 +1120,17 @@ function evaluateConstantExpression(node, constants = new Map()) {
         throw new CompilationError('Constant cast operand exceeds exact integer range', 'constantExpression');
       }
       const bits = type.pointerDepth > 0 ? 32 : 8 * getCTypeSizeForSizeof(type.cType);
-      const narrowed = type.isUnsigned || type.pointerDepth > 0
-        ? BigInt.asUintN(bits, BigInt(integer)) : BigInt.asIntN(bits, BigInt(integer));
-      const result = Number(narrowed);
+      const isUnsigned = type.isUnsigned || type.pointerDepth > 0;
+      let result = integer;
+      if (bits === 8) {
+        result = isUnsigned ? (integer & 0xff) : ((integer << 24) >> 24);
+      } else if (bits === 16) {
+        result = isUnsigned ? (integer & 0xffff) : ((integer << 16) >> 16);
+      } else if (bits === 32) {
+        result = isUnsigned ? (integer >>> 0) : (integer | 0);
+      } else if (bits === 64 && isUnsigned && integer < 0) {
+        throw new CompilationError('Constant cast result exceeds exact integer range', 'constantExpression');
+      }
       if (!Number.isSafeInteger(result)) {
         throw new CompilationError('Constant cast result exceeds exact integer range', 'constantExpression');
       }
@@ -1146,12 +1177,20 @@ function evaluateConstantExpression(node, constants = new Map()) {
 
     if (operatorTerminal) {
       const value = evaluateConstantExpression(operandNode, constants);
-      switch (operatorTerminal.token) {
-        case 'TOKEN__2B_': return value;
-        case 'TOKEN__2D_': return -value;
-        case 'TOKEN__7E_': return ~value;
-        case 'TOKEN__21_': return value ? 0 : 1;
-        default: break;
+      const __sw_1162 = operatorTerminal.token;
+      if (__sw_1162 === 'TOKEN__2B_') {
+           return value;
+      }
+      else if (__sw_1162 === 'TOKEN__2D_') {
+           return -value;
+      }
+      else if (__sw_1162 === 'TOKEN__7E_') {
+           return ~value;
+      }
+      else if (__sw_1162 === 'TOKEN__21_') {
+           return value ? 0 : 1;
+      }
+      else {
       }
     }
   }
@@ -1179,26 +1218,43 @@ function evaluateConstantExpression(node, constants = new Map()) {
         continue;
       }
       const right = evaluateConstantExpression(rightNode, constants);
-      switch (operatorNode.value) {
-        case '*': value *= right; break;
-        case '/': value = right === 0 ? 0 : Math.trunc(value / right); break;
-        case '%': value = right === 0 ? 0 : (value % right); break;
-        case '+': value += right; break;
-        case '-': value -= right; break;
-        case '<<': value <<= right; break;
-        case '>>': value >>= right; break;
-        case '<': value = value < right ? 1 : 0; break;
-        case '<=': value = value <= right ? 1 : 0; break;
-        case '>': value = value > right ? 1 : 0; break;
-        case '>=': value = value >= right ? 1 : 0; break;
-        case '==': value = value === right ? 1 : 0; break;
-        case '!=': value = value !== right ? 1 : 0; break;
-        case '&': value &= right; break;
-        case '^': value ^= right; break;
-        case '|': value |= right; break;
-        case '&&': value = (value && right) ? 1 : 0; break;
-        case '||': value = (value || right) ? 1 : 0; break;
-        default: break;
+      const __sw_1195 = operatorNode.value;
+      if (__sw_1195 === '*') {
+        value *= right;
+      } else if (__sw_1195 === '/') {
+        value = right === 0 ? 0 : Math.trunc(value / right);
+      } else if (__sw_1195 === '%') {
+        value = right === 0 ? 0 : (value % right);
+      } else if (__sw_1195 === '+') {
+        value += right;
+      } else if (__sw_1195 === '-') {
+        value -= right;
+      } else if (__sw_1195 === '<<') {
+        value = value << right;
+      } else if (__sw_1195 === '>>') {
+        value = value >> right;
+      } else if (__sw_1195 === '<') {
+        value = value < right ? 1 : 0;
+      } else if (__sw_1195 === '<=') {
+        value = value <= right ? 1 : 0;
+      } else if (__sw_1195 === '>') {
+        value = value > right ? 1 : 0;
+      } else if (__sw_1195 === '>=') {
+        value = value >= right ? 1 : 0;
+      } else if (__sw_1195 === '==') {
+        value = value === right ? 1 : 0;
+      } else if (__sw_1195 === '!=') {
+        value = value !== right ? 1 : 0;
+      } else if (__sw_1195 === '&') {
+        value &= right;
+      } else if (__sw_1195 === '^') {
+        value ^= right;
+      } else if (__sw_1195 === '|') {
+        value |= right;
+      } else if (__sw_1195 === '&&') {
+        value = (value && right) ? 1 : 0;
+      } else if (__sw_1195 === '||') {
+        value = (value || right) ? 1 : 0;
       }
     }
 
@@ -1251,10 +1307,11 @@ function registerEnumConstantsFromDeclaration(declarationNode, moduleModel) {
     }
 
     const constantExpression = firstNonterminal(enumerator, 'constantExpression');
-    const value = constantExpression
-      ? evaluateConstantExpression(constantExpression, moduleModel.enumValues)
-      : nextValue;
-    nextValue = value + 1;
+    let value = nextValue | 0;
+    if (constantExpression) {
+      value = evaluateConstantExpression(constantExpression, moduleModel.enumValues) | 0;
+    }
+    nextValue = (value + 1) | 0;
     moduleModel.enumValues.set(identifier.value, value);
 
     if (!moduleModel.globalsByName.has(identifier.value)) {
@@ -1269,7 +1326,7 @@ function registerEnumConstantsFromDeclaration(declarationNode, moduleModel) {
         pointerDepth: 0,
         mutable: false,
         exported: false,
-        initExpression: `(i32.const ${value})`
+        initExpression: `(i32.const ${value | 0})`
       };
       moduleModel.globals.push(enumDef);
       moduleModel.globalsByName.set(enumDef.sourceName, enumDef);
@@ -1295,9 +1352,9 @@ function extractParameters(parameterListNode, moduleModel = null) {
       const baseWatType = typeInfo.baseWatType || 'i32';
       const watType = toWatType((pointerDepth > 0 || isStruct) ? 'i32' : baseWatType);
       const nameTerminal = declaratorNode ? findFirstTerminal(declaratorNode, 'Identifier') : null;
-      const originalName = nameTerminal ? nameTerminal.value : `arg${index}`;
+      const originalName = nameTerminal ? nameTerminal.value : `arg${index | 0}`;
 
-      if (!nameTerminal && typeInfo.baseWatType == null && pointerDepth === 0) {
+      if (!nameTerminal && !typeInfo.baseWatType && pointerDepth === 0) {
         return null;
       }
 
@@ -1313,7 +1370,7 @@ function extractParameters(parameterListNode, moduleModel = null) {
         rawPointerDepth,
         pointeeArrayDimensions,
         declaredAsArray,
-        arrayLength: declaredAsArray ? (arrayDimensions[0] ?? null) : null,
+        arrayLength: declaredAsArray ? (arrayDimensions.length > 0 ? arrayDimensions[0] : null) : null,
         arrayDimensions: declaredAsArray ? arrayDimensions : [],
         baseWatType,
         watType,
@@ -1334,10 +1391,10 @@ function countLeadingPointerDepthInDeclarator(declaratorNode) {
 
   for (const child of childNodes(declaratorNode)) {
     if (isNonterminal(child, 'pointer')) {
-      return findAll(
+      return (findAll(
         child,
         (candidate) => candidate && candidate.kind === 'terminal' && candidate.token === 'TOKEN__2A_'
-      ).length;
+      ).length) | 0;
     }
     if (isNonterminal(child, 'directDeclarator')) {
       break;
@@ -1408,8 +1465,8 @@ function extractDeclaratorInfo(declaratorNode, moduleModel = null) {
     .find((candidate) => firstNonterminal(candidate, 'directDeclarator') === scopedDirectDeclarator);
   // Parenthesized object declarators carry their pointer beside the identifier,
   // outside the return-type prefix. Do not count stars in callback parameters.
-  const nestedObjectPointerDepth = !identifierScopedFnSuffix && scopedDeclarator
-    && scopedDeclarator !== declaratorNode ? countLeadingPointerDepthInDeclarator(scopedDeclarator) : 0;
+  const nestedObjectPointerDepth = (!identifierScopedFnSuffix && scopedDeclarator
+    && scopedDeclarator !== declaratorNode ? countLeadingPointerDepthInDeclarator(scopedDeclarator) : 0) | 0;
   const seenParamNames = new Set();
   for (const param of params) {
     if (!param || !param.sourceName) {
@@ -1427,7 +1484,7 @@ function extractDeclaratorInfo(declaratorNode, moduleModel = null) {
   return {
     sourceName: identifier.value,
     name: sanitizeIdentifier(identifier.value),
-    pointerDepth: countLeadingPointerDepthInDeclarator(declaratorNode) + nestedObjectPointerDepth,
+    pointerDepth: (countLeadingPointerDepthInDeclarator(declaratorNode) | 0) + (nestedObjectPointerDepth | 0),
     params,
     isVariadic,
     hasParameterTypeList,
@@ -1622,7 +1679,7 @@ function extractDeclarationItems(declarationNode, moduleModel = null) {
     const isFunctionDeclaration = hasFunctionDeclaratorSuffix(declaratorNode);
     const arrayDimensions = extractArrayDimensionsFromDeclarator(declaratorNode);
     const pointeeArrayDimensions = extractPointerPointeeArrayDimensionsFromDeclarator(declaratorNode);
-    const normalizedArrayDimensions = [...arrayDimensions];
+    const normalizedArrayDimensions = arrayDimensions.slice();
 
     if (
       normalizedArrayDimensions.length > 0
@@ -1662,7 +1719,7 @@ function extractDeclarationItems(declarationNode, moduleModel = null) {
       hasParameterTypeList: !!declaratorInfo.hasParameterTypeList,
       hasIdentifierList: !!declaratorInfo.hasIdentifierList,
       isVoidParameterList: !!declaratorInfo.isVoidParameterList,
-      arrayLength: isArray ? (normalizedArrayDimensions[0] ?? null) : null,
+      arrayLength: isArray ? (normalizedArrayDimensions.length > 0 ? normalizedArrayDimensions[0] : null) : null,
       arrayDimensions: normalizedArrayDimensions,
       isStaticStorage: hasStaticSpecifier,
       isExternStorage: hasExternSpecifier,
@@ -1704,10 +1761,19 @@ function parseCSource(source, options = {}) {
     const children = childNodes(node);
     if (node.name === 'primaryExpression' && children.length > 1
         && children.every((child) => child.kind === 'terminal' && child.token === 'StringLiteral')) {
-      const values = children.flatMap((child) => parseCStringLiteral(child.value));
-      const encoded = values.map((value) => value <= 255
-        ? `\\x${value.toString(16).padStart(2, '0')}` : String.fromCodePoint(value)).join('');
-      node.children = [{ ...children[0], value: `"${encoded}"` }];
+      const values = [];
+      for (let i = 0; i < children.length; i++) {
+        const parsedVals = parseCStringLiteral(children[i].value);
+        for (let j = 0; j < parsedVals.length; j++) values.push(parsedVals[j]);
+      }
+      const encoded = values.map((value) => {
+        if (value <= 255) {
+          const hex = value.toString(16);
+          return '\\x' + (hex.length < 2 ? '0' + hex : hex);
+        }
+        return String.fromCharCode(value);
+      }).join('');
+      node.children = [{ kind: children[0].kind, token: children[0].token, value: '"' + encoded + '"' }];
       return;
     }
     for (const child of children) concatenateStringLiterals(child);
@@ -1724,11 +1790,11 @@ function parseCSource(source, options = {}) {
 }
 
 function declarationHasTypedefSpecifier(specifierNode) {
-  return !!findFirst(specifierNode, (candidate) => isTerminal(candidate, 'TOKEN_typedef'));
+  return findFirst(specifierNode, (candidate) => isTerminal(candidate, 'TOKEN_typedef')) ? 1 : 0;
 }
 
 function declarationHasStorageClassSpecifier(specifierNode, token) {
-  return !!findFirst(specifierNode, (candidate) => isTerminal(candidate, token));
+  return findFirst(specifierNode, (candidate) => isTerminal(candidate, token)) ? 1 : 0;
 }
 
 function declarationHasTypeQualifier(specifierNode, token) {
@@ -1888,34 +1954,35 @@ function buildFunctionSignature(typeInfo, declaratorInfo, linkage = 'external') 
 }
 
 function functionRequiresLinearMemory(functionNode) {
-  return !!findFirst(functionNode, (candidate) => {
+  const found = findFirst(functionNode, (candidate) => {
     if (isNonterminal(candidate, 'pointer')) {
-      return true;
+      return 1;
     }
 
     if (isNonterminal(candidate, 'structOrUnionSpecifier')) {
-      return true;
+      return 1;
     }
 
     if (isTerminal(candidate, 'Identifier') && /\./.test(String(candidate.value || ''))) {
-      return true;
+      return 1;
     }
 
     if (isNonterminal(candidate, 'directDeclaratorSuffix') && firstTerminal(candidate, 'TOKEN__5B_')) {
-      return true;
+      return 1;
     }
 
     if (isNonterminal(candidate, 'postfixSuffix') && firstTerminal(candidate, 'TOKEN__5B_')) {
-      return true;
+      return 1;
     }
 
     if (isNonterminal(candidate, 'unaryOperator')) {
       const operator = firstTerminal(candidate);
-      return !!operator && ['TOKEN__26_', 'TOKEN__2A_'].includes(operator.token);
+      return (operator && ['TOKEN__26_', 'TOKEN__2A_'].includes(operator.token)) ? 1 : 0;
     }
 
-    return false;
+    return 0;
   });
+  return found ? 1 : 0;
 }
 
 function buildGlobalInitializerExpression(initializerNode, globalDef, moduleModel) {
@@ -1931,19 +1998,19 @@ function buildGlobalInitializerExpression(initializerNode, globalDef, moduleMode
   const terminals = findAll(initializerNode, (node) => node.kind === 'terminal');
   if ((globalDef.pointerDepth || 0) > 0 && terminals.length === 1
       && terminals[0].token === 'StringLiteral' && moduleModel) {
-    return `(i32.const ${registerStringLiteral(terminals[0].value, moduleModel).offset})`;
+    return `(i32.const ${registerStringLiteral(terminals[0].value, moduleModel).offset | 0})`;
   }
   const hasConstantCast = !!findFirst(initializerNode, (node) =>
     isNonterminal(node, 'castExpression') && firstNonterminal(node, 'typeName'));
   if (assignmentExpression && !hasStringLiteral && (['i32', 'i64'].includes(globalDef.watType) || hasConstantCast)) {
     const value = evaluateConstantExpression(assignmentExpression, moduleModel ? moduleModel.enumValues : new Map());
     const opcode = `${globalDef.watType}.const`;
-    return `(${opcode} ${value})`;
+    return `(${opcode} ${value | 0})`;
   }
 
   const charConstant = findFirstTerminal(initializerNode, 'CharacterConstant');
   if (charConstant) {
-    return `(i32.const ${parseCCharacterLiteral(charConstant.value)})`;
+    return `(i32.const ${parseCCharacterLiteral(charConstant.value) | 0})`;
   }
 
   const floatingConstant = findFirstTerminal(initializerNode, 'FloatingConstant');
@@ -1956,9 +2023,9 @@ function buildGlobalInitializerExpression(initializerNode, globalDef, moduleMode
       return `(f64.const ${numericValue})`;
     }
     if (globalDef.watType === 'i64') {
-      return `(i64.const ${Math.trunc(numericValue)})`;
+      return `(i64.const ${Math.trunc(numericValue) | 0})`;
     }
-    return `(i32.const ${Math.trunc(numericValue)})`;
+    return `(i32.const ${Math.trunc(numericValue) | 0})`;
   }
 
   throw new CompilationError(
@@ -2057,6 +2124,7 @@ function buildModuleModel(ast, options = {}) {
         hasIdentifierList: !!declaratorInfo.hasIdentifierList,
         isVoidParameterList: !!declaratorInfo.isVoidParameterList,
         linkage: functionLinkage,
+        exported: functionLinkage !== 'internal',
         returnsStructByValue: returnTypeInfo.typeKind === 'struct' && (declaratorInfo.pointerDepth || 0) === 0,
         structReturnLayout: returnTypeInfo.structLayout || null,
         locals: [],
@@ -2239,8 +2307,14 @@ function buildModuleModel(ast, options = {}) {
   }
 
   // Keep a deterministic function table so C function pointers can lower to call_indirect.
-  moduleModel.functionTable = moduleModel.functions.map((fn, index) => ({ ...fn, tableIndex: index }));
-  moduleModel.functionTableByName = new Map(moduleModel.functionTable.map((fn) => [fn.sourceName, fn]));
+  moduleModel.functionTable = [];
+  moduleModel.functionTableByName = new Map();
+  for (let fti = 0; fti < moduleModel.functions.length; fti++) {
+    const fn = moduleModel.functions[fti];
+    fn.tableIndex = fti;
+    moduleModel.functionTable.push(fn);
+    moduleModel.functionTableByName.set(fn.sourceName, fn);
+  }
 
   for (const body of functionBodies) {
     compileFunctionBody(body.node, body.model, moduleModel);
@@ -2253,7 +2327,7 @@ function buildModuleModel(ast, options = {}) {
 
   if (moduleModel.usesLinearMemory) {
     const stackStart = alignTo(Math.max(1024, moduleModel.nextDataOffset), 16);
-    moduleModel.memories = [{ name: 'mem', pages: Math.ceil((stackStart + 65536) / 65536) }];
+    moduleModel.memories = [{ name: 'mem', pages: Math.floor((stackStart + 65536 + 65535) / 65536) }];
 
     if (!moduleModel.globalsByName.has('__stack_ptr')) {
       const stackPointerGlobal = {
@@ -2270,7 +2344,7 @@ function buildModuleModel(ast, options = {}) {
         // limit, causing the stack to overwrite string constants.
         initExpression: `(i32.const ${alignTo(Math.max(1024, moduleModel.nextDataOffset), 16)})`
       };
-      moduleModel.globals.unshift(stackPointerGlobal);
+      moduleModel.globals = [stackPointerGlobal, ...moduleModel.globals];
       moduleModel.globalsByName.set(stackPointerGlobal.sourceName, stackPointerGlobal);
     }
 
@@ -2287,30 +2361,35 @@ function buildModuleModel(ast, options = {}) {
         exported: true,
         initExpression: '(i32.const 0)'
       };
-      moduleModel.globals.unshift(framePointerGlobal);
+      moduleModel.globals = [framePointerGlobal, ...moduleModel.globals];
       moduleModel.globalsByName.set(framePointerGlobal.sourceName, framePointerGlobal);
     }
   }
 
-  moduleModel.exports = [
-    ...moduleModel.functions
-      .filter((fn) => fn.exported !== false)
-      .map((fn) => ({
+  moduleModel.exports = [];
+  for (let efi = 0; efi < moduleModel.functions.length; efi++) {
+    const fn = moduleModel.functions[efi];
+    if (fn.exported !== false) {
+      moduleModel.exports.push({
         kind: 'func',
         internalName: fn.name,
         exportName: fn.exportName
-      })),
-    ...(moduleModel.usesLinearMemory
-      ? [{ kind: 'memory', internalName: 'mem', exportName: 'memory' }]
-      : []),
-    ...moduleModel.globals
-      .filter((globalDef) => globalDef.exported !== false)
-      .map((globalDef) => ({
+      });
+    }
+  }
+  if (moduleModel.usesLinearMemory) {
+    moduleModel.exports.push({ kind: 'memory', internalName: 'mem', exportName: 'memory' });
+  }
+  for (let egi = 0; egi < moduleModel.globals.length; egi++) {
+    const globalDef = moduleModel.globals[egi];
+    if (globalDef.exported !== false) {
+      moduleModel.exports.push({
         kind: 'global',
         internalName: globalDef.name,
         exportName: globalDef.exportName
-      }))
-  ];
+      });
+    }
+  }
 
   return moduleModel;
 }
@@ -2435,7 +2514,8 @@ function registerHostExternImport(itemDef, moduleModel) {
   return importDef;
 }
 
-function ensureFunctionType(moduleModel, paramTypes = [], resultType = null) {
+function ensureFunctionType(moduleModel, paramTypes, resultType) {
+  if (!paramTypes) paramTypes = [];
   if (!moduleModel) {
     return 0;
   }
@@ -2462,7 +2542,8 @@ function ensureFunctionType(moduleModel, paramTypes = [], resultType = null) {
  * Recursively collect all goto labels from a statement node.
  * This enables pre-registering all labels so goto can reference forward or backward.
  */
-function collectGotoLabelsFromStatement(statementNode, labels = new Set()) {
+function collectGotoLabelsFromStatement(statementNode, labels) {
+  if (!labels) labels = new Set();
   if (!statementNode) return labels;
 
   const directStatement = unwrapStatementNode(statementNode);
@@ -2720,7 +2801,7 @@ function compileLocalDeclaration(declarationNode, context) {
 
     const functionName = sanitizeIdentifier((context.function && context.function.sourceName) || 'fn');
     const localName = sanitizeIdentifier(localDef.sourceName || 'local');
-    const backingSourceName = `__static_local_${functionName}_${localName}_${staticId}`;
+    const backingSourceName = `__static_local_${functionName}_${localName}_${staticId | 0}`;
     const backingName = sanitizeIdentifier(backingSourceName);
 
     const existing = context.module.globalsByName.get(backingSourceName);
@@ -2852,12 +2933,20 @@ function compileLocalDeclaration(declarationNode, context) {
   return instructions;
 }
 
-function getZeroValueInstructions(watType = 'i32') {
-  switch (watType) {
-    case 'i64': return ['i64.const 0'];
-    case 'f32': return ['f32.const 0'];
-    case 'f64': return ['f64.const 0'];
-    default: return ['i32.const 0'];
+function getZeroValueInstructions(watType) {
+  if (!watType) watType = 'i32';
+  const __sw_2873 = watType;
+  if (__sw_2873 === 'i64') {
+       return ['i64.const 0'];
+  }
+  else if (__sw_2873 === 'f32') {
+       return ['f32.const 0'];
+  }
+  else if (__sw_2873 === 'f64') {
+       return ['f64.const 0'];
+  }
+  else {
+       return ['i32.const 0'];
   }
 }
 
@@ -2944,7 +3033,7 @@ function getArrayElementDescriptor(targetInfo) {
       ? 'i32'
       : baseWatType,
     isArray: remainingDimensions.length > 0,
-    arrayLength: remainingDimensions.length > 0 ? (remainingDimensions[0] ?? null) : null,
+    arrayLength: remainingDimensions.length > 0 ? remainingDimensions[0] : null,
     arrayDimensions: remainingDimensions
   };
 }
@@ -2992,7 +3081,8 @@ function compileZeroInitializerToAddress(targetInfo, addressInstructions, contex
   return emitStoreToAddress(addressInstructions, getZeroValueInstructions(valueType), valueType, context, false);
 }
 
-function flattenInitializerSequence(initializerNode, output = []) {
+function flattenInitializerSequence(initializerNode, output) {
+  if (!output) output = [];
   if (!initializerNode) {
     return output;
   }
@@ -3254,8 +3344,8 @@ function consumeAggregateInitializerValuesToAddress(targetInfo, initializerValue
     const declaredLength = targetInfo.arrayLength || getSymbolArrayDimensions(targetInfo)[0] || 0;
     const elementDescriptor = getArrayElementDescriptor(targetInfo);
     const elementType = elementDescriptor && !elementDescriptor.isArray && !elementDescriptor.isStruct
-      ? (elementDescriptor.baseWatType || elementDescriptor.watType || 'i32')
-      : (targetInfo.baseWatType || targetInfo.watType || 'i32');
+      ? ((elementDescriptor.pointerDepth || 0) > 0 ? 'i32' : (elementDescriptor.baseWatType || elementDescriptor.watType || 'i32'))
+      : ((targetInfo.pointerDepth || 0) > 0 ? 'i32' : (targetInfo.baseWatType || targetInfo.watType || 'i32'));
     const stride = getSymbolSize(elementDescriptor || { watType: elementType });
     const instructions = [];
 
@@ -3378,7 +3468,7 @@ function compileAggregateInitializerToAddress(targetInfo, initializerNode, addre
         instructions.push(
           ...emitStoreToAddress(
             withAddressOffset(addressInstructions, index * stride),
-            [`i32.const ${paddedValues[index] ?? 0}`],
+            [`i32.const ${paddedValues[index] !== undefined && paddedValues[index] !== null ? paddedValues[index] : 0}`],
             elementType,
             context,
             false
@@ -3501,7 +3591,7 @@ function ensureInternalLocal(context, baseName, watType = 'i32') {
 }
 
 function allocateStackSlot(context, symbol) {
-  if (!context.usesLinearMemory || !symbol || symbol.stackOffset != null) {
+  if (!context.usesLinearMemory || !symbol || symbol.hasStackOffset) {
     return symbol ? symbol.stackOffset : null;
   }
 
@@ -3509,6 +3599,7 @@ function allocateStackSlot(context, symbol) {
   const alignment = getAlignmentForSymbol(symbol);
   context.frameSize = alignTo(context.frameSize, alignment);
   symbol.stackOffset = context.frameSize;
+  symbol.hasStackOffset = true;
   context.frameSize += size;
   return symbol.stackOffset;
 }
@@ -3559,7 +3650,7 @@ function buildFunctionPrologue(context) {
   }
 
   for (const param of context.params.values()) {
-    if (param.stackOffset == null) continue;
+    if (!param.hasStackOffset) continue;
     if (param.isStruct && (param.pointerDepth || 0) === 0) {
       instructions.push(
         ...emitCopyBytesFromAddress(
@@ -3765,31 +3856,26 @@ function collectSwitchSections(statementNode, context) {
   const sections = [];
   let currentSection = null;
 
-  const ensureCurrentSection = () => {
-    if (!currentSection) {
-      currentSection = { labels: [], items: [] };
-      sections.push(currentSection);
-    }
-    return currentSection;
-  };
-
-  const appendStatementItem = (statement) => {
-    const targetStatement = unwrapStatementNode(statement);
-    if (!targetStatement) {
-      return;
-    }
-    ensureCurrentSection().items.push({ kind: 'statement', node: targetStatement });
-  };
-
   if (!isNonterminal(directNode, 'compoundStatement')) {
-    appendStatementItem(directNode);
+    const targetStatement = unwrapStatementNode(directNode);
+    if (targetStatement) {
+      if (!currentSection) {
+        currentSection = { labels: [], items: [] };
+        sections.push(currentSection);
+      }
+      currentSection.items.push({ kind: 'statement', node: targetStatement });
+    }
     return sections;
   }
 
   for (const blockItem of nonterminalChildren(directNode, 'blockItem')) {
     const declaration = firstNonterminal(blockItem, 'declaration');
     if (declaration) {
-      ensureCurrentSection().items.push({ kind: 'declaration', node: declaration });
+      if (!currentSection) {
+        currentSection = { labels: [], items: [] };
+        sections.push(currentSection);
+      }
+      currentSection.items.push({ kind: 'declaration', node: declaration });
       continue;
     }
 
@@ -3836,7 +3922,14 @@ function collectSwitchSections(statementNode, context) {
       sections.push(currentSection);
     }
 
-    appendStatementItem(currentNode);
+    const targetStatement = unwrapStatementNode(currentNode);
+    if (targetStatement) {
+      if (!currentSection) {
+        currentSection = { labels: [], items: [] };
+        sections.push(currentSection);
+      }
+      currentSection.items.push({ kind: 'statement', node: targetStatement });
+    }
   }
 
   return sections;
@@ -4358,14 +4451,17 @@ function inferExpressionType(node, context) {
       const operandNode = nonterminalChildren(node).find((child) => child !== unaryOperatorNode);
 
       if (operatorTerminal) {
-        switch (operatorTerminal.token) {
-          case 'TOKEN__26_':
+        const __sw_4378 = operatorTerminal.token;
+        if (__sw_4378 === 'TOKEN__26_') {
             return 'i32';
-          case 'TOKEN__2A_':
+        }
+        else if (__sw_4378 === 'TOKEN__2A_') {
             return inferPointerPointeeType(operandNode, context);
-          case 'TOKEN__21_':
+        }
+        else if (__sw_4378 === 'TOKEN__21_') {
             return 'i32';
-          default:
+        }
+        else {
             return inferExpressionType(operandNode, context) || 'i32';
         }
       }
@@ -4548,22 +4644,22 @@ function inferExpressionUnsignedness(node, context) {
   return false;
 }
 
-function normalizeTruthiness(instructions, valueType = 'i32') {
+function normalizeTruthiness(instructions, valueType) {
+  if (!valueType) valueType = 'i32';
   const normalized = [...instructions];
 
-  switch (valueType) {
-    case 'i64':
+  const __sw_4571 = valueType;
+  if (__sw_4571 === 'i64') {
       normalized.push('i64.eqz', 'i32.eqz');
-      break;
-    case 'f32':
+  }
+  else if (__sw_4571 === 'f32') {
       normalized.push('f32.const 0', 'f32.ne');
-      break;
-    case 'f64':
+  }
+  else if (__sw_4571 === 'f64') {
       normalized.push('f64.const 0', 'f64.ne');
-      break;
-    default:
+  }
+  else {
       normalized.push('i32.eqz', 'i32.eqz');
-      break;
   }
 
   return normalized;
@@ -4595,7 +4691,8 @@ function compileLogicalExpression(node, context, operatorKind) {
     return [];
   }
 
-  if (pieces.filter((piece) => piece.kind === 'terminal').length === 0 && nestedChildren.length > 0) {
+  const logicalTerminals = pieces.filter((piece) => piece.kind === 'terminal');
+  if (logicalTerminals.length === 0 && nestedChildren.length > 0) {
     return compileExpression(nestedChildren[0], context, { keepValue: true });
   }
 
@@ -4606,21 +4703,23 @@ function compileLogicalExpression(node, context, operatorKind) {
     if (!rightNode) continue;
 
     if (operatorKind === '&&') {
-      instructions = instructions.concat(
+      instructions = [
+        ...instructions,
         'if (result i32)',
         ...compileBooleanValue(rightNode, context),
         'else',
         'i32.const 0',
         'end'
-      );
+      ];
     } else {
-      instructions = instructions.concat(
+      instructions = [
+        ...instructions,
         'if (result i32)',
         'i32.const 1',
         'else',
         ...compileBooleanValue(rightNode, context),
         'end'
-      );
+      ];
     }
   }
 
@@ -4667,9 +4766,9 @@ function compileExpression(node, context, options = {}) {
 
   const nodeName = getNodeName(node);
 
-  switch (nodeName) {
-    case 'initializer':
-    case 'expression': {
+  const __sw_4687 = nodeName;
+  if (__sw_4687 === 'initializer' || __sw_4687 === 'expression') {
+       {
       const expressions = nonterminalChildren(node);
       if (expressions.length === 0) return [];
       if (expressions.length === 1) {
@@ -4689,40 +4788,49 @@ function compileExpression(node, context, options = {}) {
       return instructions;
     }
 
-    case 'assignmentExpression':
+  }
+  else if (__sw_4687 === 'assignmentExpression') {
       return compileAssignmentExpression(node, context, { keepValue });
 
-    case 'conditionalExpression':
+  }
+  else if (__sw_4687 === 'conditionalExpression') {
       return compileConditionalExpression(node, context, keepValue);
 
-    case 'logicalOrExpression':
+  }
+  else if (__sw_4687 === 'logicalOrExpression') {
       return compileLogicalExpression(node, context, '||');
 
-    case 'logicalAndExpression':
+  }
+  else if (__sw_4687 === 'logicalAndExpression') {
       return compileLogicalExpression(node, context, '&&');
 
-    case 'inclusiveOrExpression':
+  }
+  else if (__sw_4687 === 'inclusiveOrExpression') {
       return compileBinaryExpression(node, context, {
         '|': 'i32.or'
       });
 
-    case 'exclusiveOrExpression':
+  }
+  else if (__sw_4687 === 'exclusiveOrExpression') {
       return compileBinaryExpression(node, context, {
         '^': 'i32.xor'
       });
 
-    case 'andExpression':
+  }
+  else if (__sw_4687 === 'andExpression') {
       return compileBinaryExpression(node, context, {
         '&': 'i32.and'
       });
 
-    case 'equalityExpression':
+  }
+  else if (__sw_4687 === 'equalityExpression') {
       return compileTypedComparisonExpression(node, context, {
         '==': 'eq',
         '!=': 'ne'
       });
 
-    case 'relationalExpression':
+  }
+  else if (__sw_4687 === 'relationalExpression') {
       return compileTypedComparisonExpression(node, context, {
         '<': 'lt',
         '<=': 'le',
@@ -4730,36 +4838,44 @@ function compileExpression(node, context, options = {}) {
         '>=': 'ge'
       });
 
-    case 'shiftExpression':
+  }
+  else if (__sw_4687 === 'shiftExpression') {
       return compileBinaryExpression(node, context, {
         '<<': 'i32.shl',
         '>>': 'i32.shr_s'
       });
 
-    case 'additiveExpression':
+  }
+  else if (__sw_4687 === 'additiveExpression') {
       return compileAdditiveExpression(node, context);
 
-    case 'multiplicativeExpression':
+  }
+  else if (__sw_4687 === 'multiplicativeExpression') {
       return compileTypedArithmeticExpression(node, context, {
         '*': 'mul',
         '/': 'div',
         '%': 'rem'
       });
 
-    case 'castExpression':
+  }
+  else if (__sw_4687 === 'castExpression') {
       return compileCastExpression(node, context, keepValue);
 
-    case 'constant':
-    case 'primaryExpression':
+  }
+  else if (__sw_4687 === 'constant' || __sw_4687 === 'primaryExpression') {
       return compileFirstChild(node, context, keepValue);
 
-    case 'unaryExpression':
+  }
+  else if (__sw_4687 === 'unaryExpression') {
       return compileUnaryExpression(node, context, keepValue);
 
-    case 'postfixExpression':
+  }
+  else if (__sw_4687 === 'postfixExpression') {
       return compilePostfixExpression(node, context, keepValue);
 
-    default: {
+  }
+  else {
+       {
       const nestedChildren = nonterminalChildren(node);
       if (nestedChildren.length === 1 && terminalChildren(node).length === 0) {
         return compileExpression(nestedChildren[0], context, { keepValue });
@@ -4816,9 +4932,9 @@ function compileCastExpression(node, context, keepValue) {
   if (!(targetTypeInfo.pointerDepth > 0) && narrowBytes < 4) {
     const bits = narrowBytes * 8;
     if (targetTypeInfo.isUnsigned) {
-      return converted.concat(`i32.const ${(1 << bits) - 1}`, 'i32.and');
+      return [...converted, `i32.const ${(1 << bits) - 1}`, 'i32.and'];
     }
-    return converted.concat(`i32.const ${32 - bits}`, 'i32.shl', `i32.const ${32 - bits}`, 'i32.shr_s');
+    return [...converted, `i32.const ${32 - bits}`, 'i32.shl', `i32.const ${32 - bits}`, 'i32.shr_s'];
   }
   return converted;
 }
@@ -4864,10 +4980,11 @@ function compileUnaryExpression(node, context, keepValue) {
       throw new CompilationError('Malformed unary operator', getNodeName(node));
     }
 
-    switch (operatorTerminal.token) {
-      case 'TOKEN__2B_':
+    const __sw_4884 = operatorTerminal.token;
+    if (__sw_4884 === 'TOKEN__2B_') {
         return operandNode ? compileExpression(operandNode, context, { keepValue }) : [];
-      case 'TOKEN__2D_':
+    }
+    else if (__sw_4884 === 'TOKEN__2D_') {
         if (operandType === 'f64') {
           return [...compileExpression(operandNode, context, { keepValue: true }), 'f64.neg'];
         }
@@ -4878,26 +4995,32 @@ function compileUnaryExpression(node, context, keepValue) {
           return ['i64.const 0', ...compileExpression(operandNode, context, { keepValue: true }), 'i64.sub'];
         }
         return ['i32.const 0', ...compileExpression(operandNode, context, { keepValue: true }), 'i32.sub'];
-      case 'TOKEN__21_':
+    }
+    else if (__sw_4884 === 'TOKEN__21_') {
         return operandNode ? [...compileBooleanValue(operandNode, context), 'i32.eqz'] : ['i32.const 1'];
-      case 'TOKEN__7E_':
+    }
+    else if (__sw_4884 === 'TOKEN__7E_') {
         return operandNode
           ? [...compileExpression(operandNode, context, { keepValue: true }), 'i32.const -1', 'i32.xor']
           : [];
-      case 'TOKEN__26_': {
+    }
+    else if (__sw_4884 === 'TOKEN__26_') {
+         {
         const lvalue = resolveLValue(operandNode, context, { allowAggregate: true });
         return lvalue.kind === 'symbol'
           ? emitAddressOfSymbol(lvalue.name, context)
           : lvalue.addressInstructions;
       }
-      case 'TOKEN__2A_':
+    }
+    else if (__sw_4884 === 'TOKEN__2A_') {
         return operandNode
           ? [
               ...compileExpression(operandNode, context, { keepValue: true }),
               getLoadOpcodeForType(inferPointerPointeeType(operandNode, context))
             ]
           : [];
-      default:
+    }
+    else {
         throw new CompilationError(`Unsupported unary operator '${operatorTerminal.value}'`, getNodeName(node));
     }
   }
@@ -5028,12 +5151,13 @@ function getIndexedAccessInfoFromPointerValue(pointerNode, indexExpressions, con
 
   for (const indexExpression of indices) {
     const stride = getStrideForAccess(watType, pointerPointeeDimensions);
-    addressInstructions = addressInstructions.concat(
-      compileExpression(indexExpression, context, { keepValue: true }),
-      `i32.const ${stride}`,
+    addressInstructions = [
+      ...addressInstructions,
+      ...compileExpression(indexExpression, context, { keepValue: true }),
+      `i32.const ${stride | 0}`,
       'i32.mul',
       'i32.add'
-    );
+    ];
     resultObjectDimensions = [...pointerPointeeDimensions];
     pointerPointeeDimensions = pointerPointeeDimensions.length > 0
       ? pointerPointeeDimensions.slice(1)
@@ -5090,14 +5214,16 @@ function getIndexedAccessInfoFromPostfix(node, context) {
           const prefixHasIndex = prefixSuffixes.some((suffix) => firstTerminal(suffix, 'TOKEN__5B_'));
           let memberAccess;
           if (prefixHasIndex) {
-            const prefixNode = { ...node, children: [primaryExpression, ...prefixSuffixes] };
+            const prefixNode = { kind: node.kind, name: node.name, children: [primaryExpression].concat(prefixSuffixes) };
             const indexedPrefix = getIndexedAccessInfoFromPostfix(prefixNode, context);
             const trailingMembers = getMemberAccessPathFromPostfix(prefixNode);
             const selected = indexedPrefix && resolveMemberAccessFromAddress(trailingMembers, indexedPrefix, context);
-            memberAccess = selected ? {
-              ...selected,
-              addressInstructions: indexedPrefix.addressInstructions.concat(selected.addressInstructions),
-            } : null;
+            if (selected) {
+              selected.addressInstructions = indexedPrefix.addressInstructions.concat(selected.addressInstructions);
+              memberAccess = selected;
+            } else {
+              memberAccess = null;
+            }
           } else memberAccess = resolvePostfixMemberAccess(baseName, memberAccessPath, context);
           const field = memberAccess && memberAccess.field ? memberAccess.field : null;
           const fieldIsIndexablePointer = field && !memberAccess.isArray && (field.pointerDepth || 0) > 0;
@@ -5127,12 +5253,13 @@ function getIndexedAccessInfoFromPostfix(node, context) {
             let resultObjectDimensions = [];
             for (const indexExpression of indexExpressions) {
               const stride = getIndexedStrideForAccess(field, watType, pointerPointeeDimensions, context);
-              addressInstructions = addressInstructions.concat(
-                compileExpression(indexExpression, context, { keepValue: true }),
-                `i32.const ${stride}`,
+              addressInstructions = [
+                ...addressInstructions,
+                ...compileExpression(indexExpression, context, { keepValue: true }),
+                `i32.const ${stride | 0}`,
                 'i32.mul',
                 'i32.add'
-              );
+              ];
               resultObjectDimensions = [...pointerPointeeDimensions];
               pointerPointeeDimensions = pointerPointeeDimensions.length > 0
                 ? pointerPointeeDimensions.slice(1) : [];
@@ -5185,23 +5312,27 @@ function getMemberAccessPathFromPostfix(node) {
     }
   }
 
-  const startIndex = lastIndexSuffixIndex >= 0 ? lastIndexSuffixIndex + 1 : 0;
+  const startIndex = (lastIndexSuffixIndex >= 0 ? lastIndexSuffixIndex + 1 : 0) | 0;
+  let i = startIndex;
 
-  for (let i = startIndex; i < suffixes.length; i++) {
+  while (i < suffixes.length) {
     const suffix = suffixes[i];
 
     const fieldIdentifier = firstTerminal(suffix, 'Identifier');
     if (firstTerminal(suffix, 'TOKEN__2E_') && fieldIdentifier) {
       accessPath.push({ isArrow: false, fieldName: fieldIdentifier.value });
+      i = (i + 1) | 0;
       continue;
     }
 
     if (firstTerminal(suffix, 'TOKEN__2D__3E_') && fieldIdentifier) {
       accessPath.push({ isArrow: true, fieldName: fieldIdentifier.value });
+      i = (i + 1) | 0;
       continue;
     }
 
     // Ignore non-member suffixes (calls, ++, --, etc.) until/around member steps.
+    i = (i + 1) | 0;
   }
 
   return accessPath;
@@ -5336,7 +5467,7 @@ function resolvePostfixMemberAccess(baseName, memberAccessPath, context) {
       throw new CompilationError(`Unknown struct field '${step.fieldName}' on '${baseName}'`, context.function.sourceName);
     }
 
-    addressInstructions = addressInstructions.concat(`i32.const ${currentField.offset}`, 'i32.add');
+    addressInstructions = [...addressInstructions, `i32.const ${currentField.offset | 0}`, 'i32.add'];
 
     const nextStep = memberAccessPath[index + 1] || null;
     if (nextStep && !nextStep.isArrow) {
@@ -5408,7 +5539,7 @@ function resolveMemberAccessFromAddress(memberAccessPath, baseAccessInfo, contex
     }
 
     if (currentField.offset > 0) {
-      addressInstructions.push(`i32.const ${currentField.offset}`, 'i32.add');
+      addressInstructions.push(`i32.const ${currentField.offset | 0}`, 'i32.add');
     }
 
     const nextStep = memberAccessPath[i + 1] || null;
@@ -5488,7 +5619,7 @@ function resolvePostfixMemberAccessFromPrimaryExpression(primaryExpression, memb
     }
 
     if (currentField.offset > 0) {
-      addressInstructions.push(`i32.const ${currentField.offset}`, 'i32.add');
+      addressInstructions.push(`i32.const ${currentField.offset | 0}`, 'i32.add');
     }
 
     const nextStep = memberAccessPath[index + 1] || null;
@@ -5601,12 +5732,13 @@ function getIndexedAccessInfo(name, indexExpressions, context) {
 
   for (const indexExpression of indices) {
     const stride = getIndexedStrideForAccess(symbol, watType, pointerPointeeDimensions, context);
-    addressInstructions = addressInstructions.concat(
-      compileExpression(indexExpression, context, { keepValue: true }),
-      `i32.const ${stride}`,
+    addressInstructions = [
+      ...addressInstructions,
+      ...compileExpression(indexExpression, context, { keepValue: true }),
+      `i32.const ${stride | 0}`,
       'i32.mul',
       'i32.add'
-    );
+    ];
     resultObjectDimensions = [...pointerPointeeDimensions];
     pointerPointeeDimensions = pointerPointeeDimensions.length > 0
       ? pointerPointeeDimensions.slice(1)
@@ -5832,12 +5964,13 @@ function resolveLValue(node, context, options = {}) {
       if (accessInfo.resultIsAddress) {
         throw new CompilationError('Assignment to a subarray is not supported right now', getNodeName(node));
       }
+      const indexedStructLayout = getIndexedStructValueLayout(accessInfo, context);
       return {
         kind: 'indirect',
         addressInstructions: accessInfo.addressInstructions,
         watType: accessInfo.watType,
         readOnly: accessIsReadOnly,
-        aggregateByteSize: getIndexedStructValueLayout(accessInfo, context)?.size || 0
+        aggregateByteSize: indexedStructLayout ? (indexedStructLayout.size || 0) : 0
       };
     }
 
@@ -5947,18 +6080,39 @@ function resolveLValue(node, context, options = {}) {
 function getCompoundAssignmentOpcode(operatorValue, watType = 'i32', useUnsigned = false) {
   const effectiveType = toWatType(watType || 'i32');
 
-  switch (operatorValue) {
-    case '+=': return getTypedArithmeticOpcode('add', effectiveType);
-    case '-=': return getTypedArithmeticOpcode('sub', effectiveType);
-    case '*=': return getTypedArithmeticOpcode('mul', effectiveType);
-    case '/=': return getTypedArithmeticOpcode('div', effectiveType, useUnsigned);
-    case '%=': return getTypedArithmeticOpcode('rem', effectiveType, useUnsigned);
-    case '<<=': return effectiveType === 'i64' ? 'i64.shl' : 'i32.shl';
-    case '>>=': return `${effectiveType === 'i64' ? 'i64' : 'i32'}.shr_${useUnsigned ? 'u' : 's'}`;
-    case '&=': return effectiveType === 'i64' ? 'i64.and' : 'i32.and';
-    case '^=': return effectiveType === 'i64' ? 'i64.xor' : 'i32.xor';
-    case '|=': return effectiveType === 'i64' ? 'i64.or' : 'i32.or';
-    default: return null;
+  const __sw_5967 = operatorValue;
+  if (__sw_5967 === '+=') {
+       return getTypedArithmeticOpcode('add', effectiveType);
+  }
+  else if (__sw_5967 === '-=') {
+       return getTypedArithmeticOpcode('sub', effectiveType);
+  }
+  else if (__sw_5967 === '*=') {
+       return getTypedArithmeticOpcode('mul', effectiveType);
+  }
+  else if (__sw_5967 === '/=') {
+       return getTypedArithmeticOpcode('div', effectiveType, useUnsigned);
+  }
+  else if (__sw_5967 === '%=') {
+       return getTypedArithmeticOpcode('rem', effectiveType, useUnsigned);
+  }
+  else if (__sw_5967 === '<<=') {
+       return effectiveType === 'i64' ? 'i64.shl' : 'i32.shl';
+  }
+  else if (__sw_5967 === '>>=') {
+       return `${effectiveType === 'i64' ? 'i64' : 'i32'}.shr_${useUnsigned ? 'u' : 's'}`;
+  }
+  else if (__sw_5967 === '&=') {
+       return effectiveType === 'i64' ? 'i64.and' : 'i32.and';
+  }
+  else if (__sw_5967 === '^=') {
+       return effectiveType === 'i64' ? 'i64.xor' : 'i32.xor';
+  }
+  else if (__sw_5967 === '|=') {
+       return effectiveType === 'i64' ? 'i64.or' : 'i32.or';
+  }
+  else {
+       return null;
   }
 }
 
@@ -5979,16 +6133,20 @@ function getCompoundIntegerOperand(node, context) {
     const indexed = getIndexedAccessInfoFromPostfix(expression, context);
     const path = getMemberAccessPathFromPostfix(expression);
     const base = getSimpleIdentifierName(firstNonterminal(expression, 'primaryExpression'));
-    if (indexed) metadata = path.length
-      ? resolveMemberAccessFromAddress(path, indexed, context)?.field : indexed.symbol;
-    else if (base && path.length) metadata = resolvePostfixMemberAccess(base, path, context)?.field;
+    if (indexed) {
+      const resolvedIndexed = path.length ? resolveMemberAccessFromAddress(path, indexed, context) : null;
+      metadata = path.length ? (resolvedIndexed ? resolvedIndexed.field : null) : indexed.symbol;
+    } else if (base && path.length) {
+      const resolvedPostfix = resolvePostfixMemberAccess(base, path, context);
+      metadata = resolvedPostfix ? resolvedPostfix.field : null;
+    }
     else if (base && nonterminalChildren(expression, 'postfixSuffix').some(suffix => firstTerminal(suffix, 'TOKEN__28_')))
       metadata = context.module.functionsByName.get(base);
   }
   if (isNonterminal(expression, 'unaryExpression')) {
-    const operator = firstNonterminal(expression, 'unaryOperator');
-    if (operator && firstTerminal(operator, 'TOKEN__2A_')) {
-      const operand = nonterminalChildren(expression).find(child => child !== operator);
+    const opNode = firstNonterminal(expression, 'unaryOperator');
+    if (opNode && firstTerminal(opNode, 'TOKEN__2A_')) {
+      const operand = nonterminalChildren(expression).find(child => child !== opNode);
       const name = getSimpleIdentifierName(operand) || extractIdentifierFromNode(operand);
       metadata = name ? resolveSymbol(name, context) : null;
     }
@@ -6099,7 +6257,7 @@ function compileAssignmentExpression(node, context, options = {}) {
       rhsInstructions = coerceInstructionsToType([...current, ...rhs, compoundOpcode], operationType, lvalueType, context);
     } else {
       compoundOpcode = getCompoundAssignmentOpcode(operatorValue, lvalueType);
-      rhsInstructions = currentValueInstructions.concat(rhsInstructions, compoundOpcode);
+      rhsInstructions = [...currentValueInstructions, ...rhsInstructions, compoundOpcode];
     }
 
     if (!compoundOpcode) {
@@ -6216,7 +6374,8 @@ function isPointerLikeNode(node, context) {
       const memberAccess = accessInfo
         ? resolveMemberAccessFromAddress(memberAccessPath, accessInfo, context)
         : resolvePostfixMemberAccess(baseName, memberAccessPath, context);
-      return !!memberAccess && (memberAccess.isStruct || memberAccess.isArray || (memberAccess.field?.pointerDepth || 0) > 0);
+      const mField = memberAccess ? memberAccess.field : null;
+      return !!memberAccess && (memberAccess.isStruct || memberAccess.isArray || ((mField ? mField.pointerDepth : 0) || 0) > 0);
     }
   }
 
@@ -6291,11 +6450,11 @@ function getPointerElementSize(node, context) {
       if (memberAccess) {
         const field = memberAccess.field;
         if (memberAccess.isArray) {
-          const dims = Array.isArray(field?.arrayDimensions) ? field.arrayDimensions.slice(1) : [];
-          const elementType = (field?.pointerDepth || 0) > 0 ? 'i32' : (field?.baseWatType || field?.watType || 'i32');
+          const dims = (field && Array.isArray(field.arrayDimensions)) ? field.arrayDimensions.slice(1) : [];
+          const elementType = ((field ? field.pointerDepth : 0) || 0) > 0 ? 'i32' : ((field ? (field.baseWatType || field.watType) : null) || 'i32');
           return getIndexedStrideForAccess(field, elementType, dims, context);
         }
-        if ((field?.pointerDepth || 0) > 0) {
+        if (((field ? field.pointerDepth : 0) || 0) > 0) {
           if ((field.pointerDepth || 0) === 1 && field.structName) {
             const structLayout = resolveStructLayout(
               field.structName,
@@ -6362,12 +6521,13 @@ function compileAdditiveExpression(node, context) {
             // Still allow it, just warn conceptually - WAT will do raw address subtraction
           }
           const coercedRight = coerceInstructionsToType(rightInstructions, rightType, 'i32');
-          instructions = instructions.concat(
-            coercedRight,
+          instructions = [
+            ...instructions,
+            ...coercedRight,
             'i32.sub',
             `i32.const ${currentElementSize}`,
             'i32.div_s'
-          );
+          ];
           currentIsPointer = false;
           currentType = 'i32';
           continue;
@@ -6378,12 +6538,13 @@ function compileAdditiveExpression(node, context) {
 
       if (currentIsPointer) {
         const coercedRight = coerceInstructionsToType(rightInstructions, rightType, 'i32');
-        instructions = instructions.concat(
-          coercedRight,
+        instructions = [
+          ...instructions,
+          ...coercedRight,
           `i32.const ${currentElementSize}`,
           'i32.mul',
           operator === '-' ? 'i32.sub' : 'i32.add'
-        );
+        ];
       } else {
         if (operator === '-') {
           throw new CompilationError('Integer minus pointer is not supported yet', getNodeName(node));
@@ -6408,8 +6569,9 @@ function compileAdditiveExpression(node, context) {
     const commonType = selectCommonWatType(currentType, rightType);
     const typePrefix = commonType === 'i64' ? 'i64' : commonType;
     const opcode = operator === '+' ? `${typePrefix}.add` : `${typePrefix}.sub`;
-    instructions = coerceInstructionsToType(instructions, currentType, commonType, context)
-      .concat(coerceInstructionsToType(rightInstructions, rightType, commonType, context), opcode);
+    const lhsCoerced = coerceInstructionsToType(instructions, currentType, commonType, context);
+    const rhsCoerced = coerceInstructionsToType(rightInstructions, rightType, commonType, context);
+    instructions = [...lhsCoerced, ...rhsCoerced, opcode];
     currentType = commonType;
     currentElementSize = getTypeSize(rightType);
   }
@@ -6452,6 +6614,26 @@ function getTypedArithmeticOpcode(baseOperator, watType = 'i32', useUnsigned = f
   throw new CompilationError(`Unsupported arithmetic operator '${baseOperator}'`);
 }
 
+function lookupOperator(operatorMap, op) {
+  if (op === '+') return operatorMap['+'];
+  if (op === '-') return operatorMap['-'];
+  if (op === '*') return operatorMap['*'];
+  if (op === '/') return operatorMap['/'];
+  if (op === '%') return operatorMap['%'];
+  if (op === '<') return operatorMap['<'];
+  if (op === '>') return operatorMap['>'];
+  if (op === '<=') return operatorMap['<='];
+  if (op === '>=') return operatorMap['>='];
+  if (op === '==') return operatorMap['=='];
+  if (op === '!=') return operatorMap['!='];
+  if (op === '&') return operatorMap['&'];
+  if (op === '|') return operatorMap['|'];
+  if (op === '^') return operatorMap['^'];
+  if (op === '<<') return operatorMap['<<'];
+  if (op === '>>') return operatorMap['>>'];
+  return null;
+}
+
 function compileTypedComparisonExpression(node, context, operatorMap) {
   const pieces = childNodes(node).filter((child) => child.kind === 'nonterminal' || child.kind === 'terminal');
   const terminals = pieces.filter((piece) => piece.kind === 'terminal');
@@ -6473,7 +6655,7 @@ function compileTypedComparisonExpression(node, context, operatorMap) {
       continue;
     }
 
-    const baseOperator = operatorMap[operatorNode.value];
+    const baseOperator = lookupOperator(operatorMap, operatorNode.value);
     if (!baseOperator) {
       throw new CompilationError(`Unsupported operator '${operatorNode.value}'`, getNodeName(node));
     }
@@ -6487,10 +6669,9 @@ function compileTypedComparisonExpression(node, context, operatorMap) {
       && baseOperator !== 'ne'
       && (currentUnsigned || rightUnsigned);
 
-    instructions = coerceInstructionsToType(instructions, currentType, commonType, context).concat(
-      coerceInstructionsToType(rightInstructions, rightType, commonType, context),
-      getTypedComparisonOpcode(baseOperator, commonType, useUnsigned)
-    );
+    const lhsCoerced = coerceInstructionsToType(instructions, currentType, commonType, context);
+    const rhsCoerced = coerceInstructionsToType(rightInstructions, rightType, commonType, context);
+    instructions = [...lhsCoerced, ...rhsCoerced, getTypedComparisonOpcode(baseOperator, commonType, useUnsigned)];
 
     currentType = 'i32';
     currentUnsigned = false;
@@ -6520,7 +6701,7 @@ function compileTypedArithmeticExpression(node, context, operatorMap) {
       continue;
     }
 
-    const baseOperator = operatorMap[operatorNode.value];
+    const baseOperator = lookupOperator(operatorMap, operatorNode.value);
     if (!baseOperator) {
       throw new CompilationError(`Unsupported operator '${operatorNode.value}'`, getNodeName(node));
     }
@@ -6530,10 +6711,9 @@ function compileTypedArithmeticExpression(node, context, operatorMap) {
     const rightInstructions = compileExpression(rightNode, context, { keepValue: true });
     const useUnsigned = currentUnsigned || inferExpressionUnsignedness(rightNode, context);
 
-    instructions = coerceInstructionsToType(instructions, currentType, commonType, context).concat(
-      coerceInstructionsToType(rightInstructions, rightType, commonType, context),
-      getTypedArithmeticOpcode(baseOperator, commonType, useUnsigned)
-    );
+    const lhsCoerced = coerceInstructionsToType(instructions, currentType, commonType, context);
+    const rhsCoerced = coerceInstructionsToType(rightInstructions, rightType, commonType, context);
+    instructions = [...lhsCoerced, ...rhsCoerced, getTypedArithmeticOpcode(baseOperator, commonType, useUnsigned)];
 
     currentType = commonType;
     currentUnsigned = useUnsigned;
@@ -6561,15 +6741,16 @@ function compileBinaryExpression(node, context, operatorMap) {
       continue;
     }
 
-    const opcode = operatorMap[operatorNode.value];
+    const opcode = lookupOperator(operatorMap, operatorNode.value);
     if (!opcode) {
       throw new CompilationError(`Unsupported operator '${operatorNode.value}'`, getNodeName(node));
     }
 
-    instructions = instructions.concat(
-      compileExpression(rightNode, context, { keepValue: true }),
+    instructions = [
+      ...instructions,
+      ...compileExpression(rightNode, context, { keepValue: true }),
       opcode
-    );
+    ];
   }
 
   return instructions;
@@ -6783,7 +6964,7 @@ function emitIndirectCallInstructions(options) {
     ? callable.resultType
     : 'i32';
   const typeIndex = ensureFunctionType(context.module, indirectParamTypes, indirectResultType);
-  instructions.push(`call_indirect (type ${typeIndex})`);
+  instructions.push(`call_indirect (type ${typeIndex | 0})`);
 
   if (callable && callable.returnsStructByValue) {
     if (Array.isArray(memberAccessPath) && memberAccessPath.length > 0) {
@@ -6822,8 +7003,12 @@ function compilePostfixExpression(node, context, keepValue) {
   const allCallSuffixes = postfixSuffixes.filter((suffix) => !!firstTerminal(suffix, 'TOKEN__28_'));
   const callSuffix = allCallSuffixes[0] || null;
   const chainedCallSuffixes = allCallSuffixes.slice(1);
-  const postfixOperator = postfixSuffixes
-    .flatMap((suffix) => childNodes(suffix))
+  const postfixChildren = [];
+  for (let i = 0; i < postfixSuffixes.length; i++) {
+    const chs = childNodes(postfixSuffixes[i]);
+    for (let j = 0; j < chs.length; j++) postfixChildren.push(chs[j]);
+  }
+  const postfixOperator = postfixChildren
     .find((child) => child.kind === 'terminal' && ['TOKEN__2B__2B_', 'TOKEN__2D__2D_'].includes(child.token));
   const argumentList = callSuffix ? findFirstNonterminal(callSuffix, 'argumentExpressionList') : null;
   const argumentsToCompile = argumentList ? nonterminalChildren(argumentList, 'assignmentExpression') : [];
@@ -6849,7 +7034,7 @@ function compilePostfixExpression(node, context, keepValue) {
       chainedArgs.map(() => 'i32'),
       'i32'
     );
-    result.push(`call_indirect (type ${typeIndex})`);
+    result.push(`call_indirect (type ${typeIndex | 0})`);
     return result;
   };
 
@@ -6912,7 +7097,7 @@ function compilePostfixExpression(node, context, keepValue) {
       );
 
       callInstructions.push(...instructions);
-      callInstructions.push(`call_indirect (type ${typeIndex})`);
+      callInstructions.push(`call_indirect (type ${typeIndex | 0})`);
 
       if (!keepValue && indirectResultType !== null) {
         callInstructions.push('drop');
@@ -7175,12 +7360,14 @@ function compilePostfixExpression(node, context, keepValue) {
         // coerce each argument deterministically before emitting the call.
         const hostArity = variadicStdIoHost.arity;
         const hostParamType = variadicStdIoHost.paramType || 'i32';
+        const hostParamTypes = [];
+        for (let hi = 0; hi < hostArity; hi += 1) hostParamTypes.push(hostParamType);
         importDef = ensureImportedFunction(context.module, {
           sourceName: calleeName,
           internalName: `imp_${sanitizeIdentifier(calleeName)}`,
           module: 'env',
           field: calleeName,
-          paramTypes: new Array(hostArity).fill(hostParamType),
+          paramTypes: hostParamTypes,
           resultType: variadicStdIoHost.resultType || 'i32'
         });
       } else if (isFixedStdIoHost) {
@@ -7448,7 +7635,7 @@ function compilePostfixExpression(node, context, keepValue) {
         // Function-pointer declarators may be tagged as isFunctionDeclaration
         // in local declarations (e.g., int (*fn)(int,int);), but are still
         // frame-backed values that should lower to call_indirect.
-        || (calleeSymbol.stackOffset != null && calleeSymbol.isFunctionDeclaration)
+        || (calleeSymbol.hasStackOffset && calleeSymbol.isFunctionDeclaration)
         // Keep compatibility with declarators that carry parameter metadata.
         || (Array.isArray(calleeSymbol.params) && (calleeSymbol.params.length > 0 || calleeSymbol.isVariadic))
       )
@@ -7548,23 +7735,43 @@ function resolveSymbol(name, context) {
     || null;
 }
 
-function getLoadOpcodeForType(watType = 'i32') {
-  switch (watType) {
-    case 'i64': return 'i64.load';
-    case 'f32': return 'f32.load';
-    case 'f64': return 'f64.load';
-    case 'i8':  return 'i32.load8_u';
-    default:    return 'i32.load';
+function getLoadOpcodeForType(watType) {
+  if (!watType) watType = 'i32';
+  const __sw_7578 = watType;
+  if (__sw_7578 === 'i64') {
+       return 'i64.load';
+  }
+  else if (__sw_7578 === 'f32') {
+       return 'f32.load';
+  }
+  else if (__sw_7578 === 'f64') {
+       return 'f64.load';
+  }
+  else if (__sw_7578 === 'i8') {
+        return 'i32.load8_u';
+  }
+  else {
+          return 'i32.load';
   }
 }
 
-function getStoreOpcodeForType(watType = 'i32') {
-  switch (watType) {
-    case 'i64': return 'i64.store';
-    case 'f32': return 'f32.store';
-    case 'f64': return 'f64.store';
-    case 'i8':  return 'i32.store8';
-    default:    return 'i32.store';
+function getStoreOpcodeForType(watType) {
+  if (!watType) watType = 'i32';
+  const __sw_7588 = watType;
+  if (__sw_7588 === 'i64') {
+       return 'i64.store';
+  }
+  else if (__sw_7588 === 'f32') {
+       return 'f32.store';
+  }
+  else if (__sw_7588 === 'f64') {
+       return 'f64.store';
+  }
+  else if (__sw_7588 === 'i8') {
+        return 'i32.store8';
+  }
+  else {
+          return 'i32.store';
   }
 }
 
@@ -7587,19 +7794,23 @@ function isGlobalSymbol(symbol, context) {
 }
 
 function parseNumericGlobalInitializerValue(initExpression, watType) {
-  const match = /^\((i32|i64|f32|f64)\.const\s+([^\)]+)\)$/.exec(String(initExpression || '').trim());
-  if (!match) {
+  const text = String(initExpression || '').trim();
+  if (!text || text.charCodeAt(0) !== 40 || text.charCodeAt(text.length - 1) !== 41) {
     return null;
   }
-
-  const [, literalType, rawValue] = match;
-  const numericValue = Number(rawValue.trim());
+  const constIdx = text.indexOf('.const ');
+  if (constIdx <= 0) {
+    return null;
+  }
+  const literalType = text.slice(1, constIdx).trim();
+  const rawValue = text.slice(constIdx + 7, text.length - 1).trim();
+  const numericValue = parseFloat(rawValue);
   if (!Number.isFinite(numericValue)) {
     return null;
   }
 
   if (watType === 'i64' || literalType === 'i64') {
-    return BigInt(Math.trunc(numericValue));
+    return Math.trunc(numericValue);
   }
 
   if (watType === 'f32' || watType === 'f64' || literalType === 'f32' || literalType === 'f64') {
@@ -7613,105 +7824,129 @@ function encodeScalarInitializerBytes(value, watType = 'i32') {
   const size = getTypeSize(watType);
   const view = new DataView(new ArrayBuffer(size));
 
-  switch (watType) {
-    case 'i64':
-      view.setBigInt64(0, typeof value === 'bigint' ? value : BigInt(Math.trunc(Number(value) || 0)), true);
-      break;
-    case 'f32':
+  const __sw_7643 = watType;
+  if (__sw_7643 === 'i64') {
+       {
+      const n = Math.trunc(Number(value) || 0);
+      const lo = n >>> 0;
+      const hi = Math.floor((n - lo) / 4294967296.0) | 0;
+      view.setUint32(0, lo, true);
+      view.setInt32(4, hi, true);
+    }
+  }
+  else if (__sw_7643 === 'f32') {
       view.setFloat32(0, Number(value) || 0, true);
-      break;
-    case 'f64':
+  }
+  else if (__sw_7643 === 'f64') {
       view.setFloat64(0, Number(value) || 0, true);
-      break;
-    case 'i8':
+  }
+  else if (__sw_7643 === 'i8') {
       view.setUint8(0, Number(value) & 0xFF);
-      break;
-    default:
+  }
+  else {
       view.setInt32(0, Number(value) | 0, true);
-      break;
   }
 
   return Array.from(new Uint8Array(view.buffer));
 }
 
-function encodeStaticAggregateInitializer(target, initializer, bytes, offset, moduleModel) {
-  const writeScalar = (type, value, at) => {
-    const encoded = encodeScalarInitializerBytes(value, getStorageTypeForSymbol(type));
-    for (let index = 0; index < encoded.length; ++index) bytes[at + index] = encoded[index];
-  };
-  const scalarValue = (node, type) => {
-    const terminals = findAll(node, (part) => part.kind === 'terminal');
-    if ((type.pointerDepth || 0) > 0) {
-      if (terminals.length === 1 && terminals[0].token === 'StringLiteral')
-        return registerStringLiteral(terminals[0].value, moduleModel).offset;
-      const addressOf = terminals.length === 2 && terminals[0].value === '&';
-      const identifier = addressOf ? terminals[1] : terminals[0];
-      if ((terminals.length === 1 || addressOf) && identifier && identifier.token === 'Identifier') {
-        const symbol = moduleModel.globalsByName.get(identifier.value);
-        if (symbol && (addressOf || symbol.isArray)) return ensureGlobalMemorySlot(symbol, moduleModel);
-        const fn = moduleModel.functionTableByName && moduleModel.functionTableByName.get(identifier.value);
-        if (fn) return fn.tableIndex;
-      }
+function staticAggWriteScalar(ctx, type, value, at) {
+  const encoded = encodeScalarInitializerBytes(value, getStorageTypeForSymbol(type));
+  for (let index = 0; index < encoded.length; ++index) ctx.bytes[at + index] = encoded[index];
+}
+
+function staticAggScalarValue(ctx, node, type) {
+  const terminals = findAll(node, (part) => part.kind === 'terminal');
+  if ((type.pointerDepth || 0) > 0) {
+    if (terminals.length === 1 && terminals[0].token === 'StringLiteral')
+      return registerStringLiteral(terminals[0].value, ctx.moduleModel).offset;
+    const addressOf = terminals.length === 2 && terminals[0].value === '&';
+    const identifier = addressOf ? terminals[1] : terminals[0];
+    if ((terminals.length === 1 || addressOf) && identifier && identifier.token === 'Identifier') {
+      const symbol = ctx.moduleModel.globalsByName.get(identifier.value);
+      if (symbol && (addressOf || symbol.isArray)) return ensureGlobalMemorySlot(symbol, ctx.moduleModel);
+      const fn = ctx.moduleModel.functionTableByName && ctx.moduleModel.functionTableByName.get(identifier.value);
+      if (fn) return fn.tableIndex;
     }
-    if (terminals.some((part) => part.token === 'TOKEN_sizeof')
-        || findAll(node, (part) => isNonterminal(part, 'postfixSuffix')).length)
-      throw new CompilationError('Unsupported static initializer expression', target.sourceName);
-    const floating = terminals.find((part) => part.token === 'FloatingConstant');
-    if (floating && terminals.every((part) => part === floating || ['+', '-'].includes(part.value)))
-      return (terminals[0].value === '-' ? -1 : 1) * parseCFloatingLiteral(floating.value);
-    return evaluateConstantExpression(node, moduleModel.enumValues);
-  };
-  const children = (type) => {
-    if (type.isArray) {
-      const element = getArrayElementDescriptor(type);
-      const stride = getSymbolSize(element);
-      return Array.from({ length: type.arrayLength }, (_, index) => ({ type: element, offset: index * stride }));
+  }
+  if (terminals.some((part) => part.token === 'TOKEN_sizeof')
+      || findAll(node, (part) => isNonterminal(part, 'postfixSuffix')).length)
+    throw new CompilationError('Unsupported static initializer expression', ctx.target.sourceName);
+  const floating = terminals.find((part) => part.token === 'FloatingConstant');
+  if (floating && terminals.every((part) => part === floating || ['+', '-'].includes(part.value)))
+    return (terminals[0].value === '-' ? -1 : 1) * parseCFloatingLiteral(floating.value);
+  return evaluateConstantExpression(node, ctx.moduleModel.enumValues);
+}
+
+function staticAggChildren(ctx, type) {
+  if (type.isArray) {
+    const element = getArrayElementDescriptor(type);
+    const stride = getSymbolSize(element);
+    const list = [];
+    for (let idx = 0; idx < type.arrayLength; idx++) {
+      list.push({ type: element, offset: idx * stride });
     }
-    if (type.isStruct) {
-      const layout = resolveStructLayout(type.structName || null, moduleModel, type.structLayout || null);
-      if (!layout) throw new CompilationError('Unknown static aggregate layout', target.sourceName);
-      return layout.fields.map((field) => ({ type: field, offset: field.offset }));
+    return list;
+  }
+  if (type.isStruct) {
+    const layout = resolveStructLayout(type.structName || null, ctx.moduleModel, type.structLayout || null);
+    if (!layout) throw new CompilationError('Unknown static aggregate layout', ctx.target.sourceName);
+    const list = [];
+    for (let i = 0; i < layout.fields.length; i++) {
+      const fld = layout.fields[i];
+      list.push({ type: fld, offset: fld.offset });
     }
-    return null;
-  };
-  const consume = (type, entries, state, at) => {
-    const fields = children(type);
-    if (!fields) {
-      if (state.index < entries.length) {
-        const node = entries[state.index++];
-        const list = firstNonterminal(node, 'initializerList');
-        if (list) write(type, node, at);
-        else writeScalar(type, scalarValue(node, type), at);
-      }
-      return;
-    }
-    for (const field of fields) {
-      if (state.index >= entries.length) break;
+    return list;
+  }
+  return null;
+}
+
+function staticAggConsume(ctx, type, entries, state, at) {
+  const fields = staticAggChildren(ctx, type);
+  if (!fields) {
+    if (state.index < entries.length) {
       const node = entries[state.index];
-      const string = field.type.isArray && getStringLiteralInitializerValues(node);
-      if (firstNonterminal(node, 'initializerList') || string) {
-        ++state.index;
-        write(field.type, node, at + field.offset);
-      } else consume(field.type, entries, state, at + field.offset);
+      state.index = state.index + 1;
+      const list = firstNonterminal(node, 'initializerList');
+      if (list) staticAggWrite(ctx, type, node, at);
+      else staticAggWriteScalar(ctx, type, staticAggScalarValue(ctx, node, type), at);
     }
-  };
-  const write = (type, node, at) => {
-    const string = type.isArray && getStringLiteralInitializerValues(node);
-    if (string) {
-      if (type.baseWatType !== 'i8' || (type.pointerDepth || 0) > 0 || string.length > type.arrayLength)
-        throw new CompilationError('Invalid static string array initializer', target.sourceName);
-      for (let index = 0; index < string.length; ++index) bytes[at + index] = string[index] & 255;
-      return;
-    }
-    const entries = getInitializerListEntries(node);
-    if (entries.some((entry) => entry.designation))
-      throw new CompilationError('Static designated initializers are not supported yet', target.sourceName);
-    const state = { index: 0 };
-    consume(type, entries.map((entry) => entry.initializer), state, at);
-    if (state.index < entries.length)
-      throw new CompilationError('Too many static initializer elements', target.sourceName);
-  };
-  write(target, initializer, offset);
+    return;
+  }
+  for (const field of fields) {
+    if (state.index >= entries.length) break;
+    const node = entries[state.index];
+    const string = field.type.isArray && getStringLiteralInitializerValues(node);
+    if (firstNonterminal(node, 'initializerList') || string) {
+      state.index = state.index + 1;
+      staticAggWrite(ctx, field.type, node, at + field.offset);
+    } else staticAggConsume(ctx, field.type, entries, state, at + field.offset);
+  }
+}
+
+function staticAggWrite(ctx, type, node, at) {
+  const string = type.isArray && getStringLiteralInitializerValues(node);
+  if (string) {
+    if (type.baseWatType !== 'i8' || (type.pointerDepth || 0) > 0 || string.length > type.arrayLength)
+      throw new CompilationError('Invalid static string array initializer', ctx.target.sourceName);
+    for (let index = 0; index < string.length; ++index) ctx.bytes[at + index] = string[index] & 255;
+    return;
+  }
+  const entries = getInitializerListEntries(node);
+  const entryInitializers = [];
+  for (let ei = 0; ei < entries.length; ei++) {
+    if (entries[ei].designation)
+      throw new CompilationError('Static designated initializers are not supported yet', ctx.target.sourceName);
+    entryInitializers.push(entries[ei].initializer);
+  }
+  const state = { index: 0 };
+  staticAggConsume(ctx, type, entryInitializers, state, at);
+  if (state.index < entries.length)
+    throw new CompilationError('Too many static initializer elements', ctx.target.sourceName);
+}
+
+function encodeStaticAggregateInitializer(target, initializer, bytes, offset, moduleModel) {
+  staticAggWrite({ target: target, bytes: bytes, moduleModel: moduleModel }, target, initializer, offset);
 }
 
 function ensureGlobalMemorySlot(symbol, moduleModel) {
@@ -7730,7 +7965,8 @@ function ensureGlobalMemorySlot(symbol, moduleModel) {
   const size = Math.max(1, getSymbolSize(symbol));
   const alignment = Math.max(1, Math.min(8, getAlignmentForSymbol(symbol)));
   const offset = alignTo(moduleModel.nextDataOffset || 0, alignment);
-  const bytes = new Array(size).fill(0);
+  const bytes = [];
+  for (let bi = 0; bi < size; bi += 1) bytes.push(0);
 
   // Reserve before resolving pointer fields: aggregate tables can reference
   // each other or themselves, including declarations appearing later.
@@ -7764,22 +8000,24 @@ function getAddressableStorageInstructionsForSymbol(symbol, context) {
     return null;
   }
 
-  if (symbol.stackOffset != null) {
+  if (symbol.hasStackOffset) {
     return [
       'local.get $__frame',
-      `i32.const ${symbol.stackOffset}`,
+      `i32.const ${symbol.stackOffset | 0}`,
       'i32.add'
     ];
   }
 
   if (symbol.staticStorageBacking) {
+    if (isRuntimeInternalGlobalName(symbol.staticStorageBacking.sourceName)) return null;
     const offset = ensureGlobalMemorySlot(symbol.staticStorageBacking, context.module);
-    return offset != null ? [`i32.const ${offset}`] : null;
+    return [`i32.const ${offset | 0}`];
   }
 
   if (isGlobalSymbol(symbol, context)) {
+    if (isRuntimeInternalGlobalName(symbol.sourceName)) return null;
     const offset = ensureGlobalMemorySlot(symbol, context.module);
-    return offset != null ? [`i32.const ${offset}`] : null;
+    return [`i32.const ${offset | 0}`];
   }
 
   return null;
@@ -7790,7 +8028,7 @@ function emitAddressOfSymbol(name, context) {
   if (!symbol) {
     if (context.module && context.module.functionTableByName && context.module.functionTableByName.has(name)) {
       const fnInfo = context.module.functionTableByName.get(name);
-      return [`i32.const ${fnInfo.tableIndex}`];
+      return [`i32.const ${fnInfo.tableIndex | 0}`];
     }
     throw new CompilationError(`Unknown symbol '${name}'`, context.function.sourceName);
   }
@@ -7827,7 +8065,7 @@ function emitLoadInstruction(name, context) {
   if (!symbol) {
     if (context.module && context.module.functionTableByName && context.module.functionTableByName.has(name)) {
       const fnInfo = context.module.functionTableByName.get(name);
-      return [`i32.const ${fnInfo.tableIndex}`];
+      return [`i32.const ${fnInfo.tableIndex | 0}`];
     }
     throw new CompilationError(`Unknown symbol '${name}'`, context.function.sourceName);
   }
@@ -7845,10 +8083,10 @@ function emitLoadInstruction(name, context) {
   }
 
   if (context.locals.has(name) || context.params.has(name)) {
-    return `local.get $${symbol.name}`;
+    return [`local.get $${symbol.name}`];
   }
 
-  return `global.get $${symbol.name}`;
+  return [`global.get $${symbol.name}`];
 }
 
 function emitStoreToAddress(addressInstructions, rhsInstructions, watType, context, keepValue) {
@@ -8121,7 +8359,7 @@ function registerStringLiteral(text, moduleModel) {
 
 function emitStringLiteralAddress(text, context) {
   const dataSegment = registerStringLiteral(text, context.module);
-  return [`i32.const ${dataSegment.offset}`];
+  return [`i32.const ${dataSegment.offset | 0}`];
 }
 
 function emitWatFromModule(moduleModel) {

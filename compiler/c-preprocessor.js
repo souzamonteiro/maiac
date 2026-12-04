@@ -7,6 +7,18 @@ function escapeRegex(text) {
   return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function isIdentStartCode(code) {
+  const c = code | 0;
+  if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95) return 1;
+  return 0;
+}
+
+function isIdentCharCode(code) {
+  const c = code | 0;
+  if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95) return 1;
+  return 0;
+}
+
 function parseCIntegerLiteral(text) {
   const value = String(text || '').trim().replace(/[uUlL]+$/g, '');
   if (/^0[xX][0-9a-fA-F]+$/.test(value)) return parseInt(value.slice(2), 16);
@@ -60,127 +72,236 @@ function synthesizeTypedefTag(kind, alias) {
   return `__maiac_${kind}_${alias}`;
 }
 
-function injectAnonymousTypedefTags(source) {
-  let text = String(source || '');
-
-  for (const kind of ['struct', 'union', 'enum']) {
-    const pattern = new RegExp(`typedef\\s+${kind}\\s*\\{([\\s\\S]*?)\\}\\s*([A-Za-z_]\\w*)\\s*;`, 'g');
-    text = text.replace(pattern, (_match, body, alias) => {
-      const tag = synthesizeTypedefTag(kind, alias);
-      return `typedef ${kind} ${tag} {${body}} ${alias};`;
-    });
+function skipWs(text, i) {
+  let pos = i | 0;
+  while (pos < text.length) {
+    const c = text.charCodeAt(pos) | 0;
+    if (c === 32 || c === 9 || c === 10 || c === 13) pos = (pos + 1) | 0;
+    else break;
   }
+  return pos | 0;
+}
 
-  return text;
+function readIdentEnd(text, i) {
+  const pos = i | 0;
+  if (pos >= text.length || !isIdentStartCode(text.charCodeAt(pos) | 0)) return 0;
+  let k = (pos + 1) | 0;
+  while (k < text.length && isIdentCharCode(text.charCodeAt(k) | 0)) k = (k + 1) | 0;
+  return k | 0;
+}
+
+function injectAnonymousTypedefTags(source) {
+  const text = `${source || ''}`;
+  const openBrace = String.fromCharCode(123);
+  const closeBrace = String.fromCharCode(125);
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    const c = text.charCodeAt(i) | 0;
+    if (isIdentStartCode(c) && (i === 0 || !isIdentCharCode(text.charCodeAt(i - 1) | 0))) {
+      const kwEnd = readIdentEnd(text, i) | 0;
+      const kw = text.slice(i, kwEnd);
+      if (kw === 'typedef') {
+        let p = skipWs(text, kwEnd) | 0;
+        const kindEnd = readIdentEnd(text, p) | 0;
+        if (kindEnd > 0) {
+          const kindName = text.slice(p, kindEnd);
+          if (kindName === 'struct' || kindName === 'union' || kindName === 'enum') {
+            p = skipWs(text, kindEnd) | 0;
+            if (p < text.length && text.charCodeAt(p) === 123) {
+              let depth = 1;
+              let q = (p + 1) | 0;
+              while (q < text.length && depth > 0) {
+                const qc = text.charCodeAt(q) | 0;
+                if (qc === 123) depth += 1;
+                else if (qc === 125) depth -= 1;
+                q = (q + 1) | 0;
+              }
+              if (depth === 0) {
+                const body = text.slice(p + 1, q - 1);
+                let r = skipWs(text, q) | 0;
+                const aliasEnd = readIdentEnd(text, r) | 0;
+                if (aliasEnd > 0) {
+                  const aliasName = text.slice(r, aliasEnd);
+                  r = skipWs(text, aliasEnd) | 0;
+                  if (r < text.length && text.charCodeAt(r) === 59) {
+                    const tag = synthesizeTypedefTag(kindName, aliasName);
+                    out += `typedef ${kindName} ${tag} ${openBrace}${body}${closeBrace} ${aliasName};`;
+                    i = (r + 1) | 0;
+                    continue;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      out += kw;
+      i = kwEnd;
+      continue;
+    }
+    out += text.slice(i, i + 1);
+    i = (i + 1) | 0;
+  }
+  return out;
 }
 
 function collectNamedAggregateTags(source) {
   const tags = [];
-  const text = String(source || '');
-  const pattern = /\b(?:struct|union)\s+([A-Za-z_]\w*)\s*\{/g;
-  let match = null;
-
-  while ((match = pattern.exec(text)) !== null) {
-    tags.push(match[1]);
+  const text = `${source || ''}`;
+  let i = 0;
+  while (i < text.length) {
+    if (isIdentStartCode(text.charCodeAt(i) | 0) && (i === 0 || !isIdentCharCode(text.charCodeAt(i - 1) | 0))) {
+      const kwEnd = readIdentEnd(text, i) | 0;
+      const kw = text.slice(i, kwEnd);
+      if (kw === 'struct' || kw === 'union') {
+        const p = skipWs(text, kwEnd) | 0;
+        const tagEnd = readIdentEnd(text, p) | 0;
+        if (tagEnd > 0) {
+          const q = skipWs(text, tagEnd) | 0;
+          if (q < text.length && text.charCodeAt(q) === 123) {
+            tags.push(text.slice(p, tagEnd));
+          }
+        }
+      }
+      i = kwEnd;
+      continue;
+    }
+    i = (i + 1) | 0;
   }
-
   return tags;
 }
 
 function collectTypedefAliases(source) {
-  const text = String(source || '');
-  const aliases = new Map([
-    ['size_t', 'unsigned int']
-  ]);
+  const text = `${source || ''}`;
+  const aliases = new Map();
+  aliases.set('size_t', 'unsigned int');
 
-  const patterns = [
-    {
-      // Example: typedef int (*binop_t)(int, int);
-      // We normalize this alias as a pointer-like type for current compiler typing.
-      regex: /typedef\s+([A-Za-z_][\w\s]*?)\s*\(\s*\*\s*([A-Za-z_]\w*)\s*\)\s*\([^;]*\)\s*;/g,
-      createReplacement: (match) => `${String(match[1] || '').trim()} *`.trim(),
-      aliasIndex: 2
-    },
-    {
-      regex: /typedef\s+struct\s+([A-Za-z_]\w*)\s*\{[\s\S]*?\}\s*([A-Za-z_]\w*)\s*;/g,
-      createReplacement: (match) => `struct ${match[1]}`,
-      aliasIndex: 2
-    },
-    {
-      regex: /typedef\s+union\s+([A-Za-z_]\w*)\s*\{[\s\S]*?\}\s*([A-Za-z_]\w*)\s*;/g,
-      createReplacement: (match) => `union ${match[1]}`,
-      aliasIndex: 2
-    },
-    {
-      regex: /typedef\s+enum\s+([A-Za-z_]\w*)\s*\{[\s\S]*?\}\s*([A-Za-z_]\w*)\s*;/g,
-      createReplacement: (match) => `enum ${match[1]}`,
-      aliasIndex: 2
-    },
-    {
-      regex: /typedef\s+struct\s+([A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*;/g,
-      createReplacement: (match) => `struct ${match[1]}`,
-      aliasIndex: 2
-    },
-    {
-      regex: /typedef\s+enum\s+([A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*;/g,
-      createReplacement: (match) => `enum ${match[1]}`,
-      aliasIndex: 2
-    },
-    {
-      regex: /typedef\s+union\s+([A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*;/g,
-      createReplacement: (match) => `union ${match[1]}`,
-      aliasIndex: 2
-    },
-    {
-      regex: /typedef\s+([A-Za-z_][\w\s]*?)\s*(\*+)\s*([A-Za-z_]\w*)\s*;/g,
-      createReplacement: (match) => `${String(match[1] || '').trim()} ${match[2]}`.trim(),
-      aliasIndex: 3
-    },
-    {
-      regex: /typedef\s+([A-Za-z_][\w\s]*?)\s+([A-Za-z_]\w*)\s*;/g,
-      createReplacement: (match) => String(match[1] || '').trim(),
-      aliasIndex: 2
-    }
-  ];
-
-  for (const pattern of patterns) {
-    let match = null;
-    while ((match = pattern.regex.exec(text)) !== null) {
-      const aliasName = match[pattern.aliasIndex];
-      if (!aliasName || aliases.has(aliasName)) {
-        continue;
+  let i = 0;
+  while (i < text.length) {
+    if (isIdentStartCode(text.charCodeAt(i) | 0) && (i === 0 || !isIdentCharCode(text.charCodeAt(i - 1) | 0))) {
+      const kwEnd = readIdentEnd(text, i) | 0;
+      const kw = text.slice(i, kwEnd);
+      if (kw === 'typedef') {
+        let p = skipWs(text, kwEnd) | 0;
+        let depth = 0;
+        let semi = p;
+        while (semi < text.length) {
+          const sc = text.charCodeAt(semi) | 0;
+          if (sc === 123) depth += 1;
+          else if (sc === 125 && depth > 0) depth -= 1;
+          else if (sc === 59 && depth === 0) break;
+          semi = (semi + 1) | 0;
+        }
+        if (semi < text.length && text.charCodeAt(semi) === 59) {
+          const stmt = text.slice(p, semi).trim();
+          const fpMatch = stmt.match(/^([A-Za-z_][\w\s]*?)\s*\(\s*\*\s*([A-Za-z_]\w*)\s*\)\s*\([^;]*\)$/);
+          if (fpMatch) {
+            const aliasName = `${fpMatch[2]}`.trim();
+            if (aliasName && !aliases.has(aliasName)) {
+              aliases.set(aliasName, (`${fpMatch[1]}`.trim() + ' *').trim());
+            }
+          } else {
+            const aggEnd = readIdentEnd(stmt, 0) | 0;
+            const aggName = aggEnd > 0 ? stmt.slice(0, aggEnd) : '';
+            if (aggName === 'struct' || aggName === 'union' || aggName === 'enum') {
+              const p1 = skipWs(stmt, aggEnd) | 0;
+              const tagEnd = readIdentEnd(stmt, p1) | 0;
+              if (tagEnd > 0) {
+                const tagName = stmt.slice(p1, tagEnd);
+                let p2 = skipWs(stmt, tagEnd) | 0;
+                if (p2 < stmt.length && stmt.charCodeAt(p2) === 123) {
+                  let d2 = 1;
+                  p2 = (p2 + 1) | 0;
+                  while (p2 < stmt.length && d2 > 0) {
+                    const c2 = stmt.charCodeAt(p2) | 0;
+                    if (c2 === 123) d2 += 1;
+                    else if (c2 === 125) d2 -= 1;
+                    p2 = (p2 + 1) | 0;
+                  }
+                  p2 = skipWs(stmt, p2) | 0;
+                }
+                const aliasEnd = readIdentEnd(stmt, p2) | 0;
+                const afterAlias = aliasEnd > 0 ? skipWs(stmt, aliasEnd) : 0;
+                if (aliasEnd > 0 && afterAlias === stmt.length) {
+                  const aliasName = stmt.slice(p2, aliasEnd);
+                  if (!aliases.has(aliasName)) {
+                    aliases.set(aliasName, `${aggName} ${tagName}`);
+                  }
+                }
+              }
+            } else {
+              let endIdx = (stmt.length - 1) | 0;
+              while (endIdx >= 0) {
+                const ec = stmt.charCodeAt(endIdx) | 0;
+                if (ec === 32 || ec === 9 || ec === 10 || ec === 13) endIdx = (endIdx - 1) | 0;
+                else break;
+              }
+              let startAlias = endIdx;
+              while (startAlias >= 0 && isIdentCharCode(stmt.charCodeAt(startAlias) | 0)) startAlias = (startAlias - 1) | 0;
+              startAlias = (startAlias + 1) | 0;
+              const aliasName = stmt.slice(startAlias, endIdx + 1);
+              if (aliasName && isIdentStartCode(aliasName.charCodeAt(0) | 0)) {
+                const basePart = stmt.slice(0, startAlias).trim().replace(/\s+/g, ' ');
+                if (basePart && /^[A-Za-z_][A-Za-z0-9_\s\*]*$/.test(basePart) && !aliases.has(aliasName)) {
+                  aliases.set(aliasName, basePart);
+                }
+              }
+            }
+          }
+          i = (semi + 1) | 0;
+          continue;
+        }
       }
-      aliases.set(aliasName, pattern.createReplacement(match));
+      i = kwEnd;
+      continue;
     }
+    i = (i + 1) | 0;
   }
 
   return aliases;
 }
 
 function parseDefineDirective(rest, macros) {
-  const functionMatch = String(rest || '').match(/^([A-Za-z_]\w*)\(([^)]*)\)\s*(.*)$/);
+  const text = `${rest || ''}`;
+  const nameEnd = readIdentEnd(text, 0) | 0;
+  if (nameEnd <= 0) return;
+  const name = text.slice(0, nameEnd);
 
-  if (functionMatch) {
-    const [, name, paramsText, bodyText] = functionMatch;
-    const params = paramsText.trim()
-      ? paramsText.split(',').map((param) => param.trim()).filter(Boolean)
-      : [];
-    macros.set(name, {
-      kind: 'function',
-      params,
-      body: String(bodyText || '').trim()
-    });
-    return;
+  if (nameEnd < text.length && text.charCodeAt(nameEnd) === 40) {
+    const closeIdx = text.indexOf(')', nameEnd + 1) | 0;
+    if (closeIdx >= 0) {
+      const paramsText = text.slice(nameEnd + 1, closeIdx);
+      const bodyText = text.slice(closeIdx + 1).trim();
+      const params = [];
+      let cur = '';
+      for (let pi = 0; pi < paramsText.length; pi += 1) {
+        if (paramsText.charCodeAt(pi) === 44) {
+          const trimmed = cur.trim();
+          if (trimmed) params.push(trimmed);
+          cur = '';
+        } else {
+          cur += paramsText.slice(pi, pi + 1);
+        }
+      }
+      const lastTrimmed = cur.trim();
+      if (lastTrimmed) params.push(lastTrimmed);
+      macros.set(name, {
+        kind: 'function',
+        params,
+        body: bodyText
+      });
+      return;
+    }
   }
 
-  const objectMatch = String(rest || '').match(/^([A-Za-z_]\w*)(?:\s+(.*))?$/);
-  if (objectMatch) {
-    macros.set(objectMatch[1], {
-      kind: 'object',
-      params: [],
-      body: String(objectMatch[2] || '1').trim()
-    });
-  }
+  const bodyStart = skipWs(text, nameEnd) | 0;
+  const objBody = bodyStart < text.length ? text.slice(bodyStart).trim() : '1';
+  macros.set(name, {
+    kind: 'object',
+    params: [],
+    body: objBody || '1'
+  });
 }
 
 function evaluateConditionalExpression(expression, macros) {
@@ -387,7 +508,8 @@ function processPreprocessorDirectives(source, options = {}) {
 }
 
 function readMacroInvocation(text, openParenIndex) {
-  if (text[openParenIndex] !== '(') {
+  const startIdx = openParenIndex | 0;
+  if (text.charCodeAt(startIdx) !== 40) {
     return null;
   }
 
@@ -396,58 +518,64 @@ function readMacroInvocation(text, openParenIndex) {
   let depth = 0;
   let inSingleQuote = false;
   let inDoubleQuote = false;
+  let index = startIdx;
 
-  for (let index = openParenIndex; index < text.length; index += 1) {
-    const char = text[index];
-    const next = text[index + 1];
+  while (index < text.length) {
+    const code = text.charCodeAt(index);
+    const ch = text.slice(index, index + 1);
 
     if (inSingleQuote) {
-      current += char;
-      if (char === '\\' && next != null) {
-        current += next;
-        index += 1;
+      current += ch;
+      if (code === 92 && index + 1 < text.length) {
+        current += text.slice(index + 1, index + 2);
+        index = (index + 2) | 0;
         continue;
       }
-      if (char === "'") {
+      if (code === 39) {
         inSingleQuote = false;
       }
+      index = (index + 1) | 0;
       continue;
     }
 
     if (inDoubleQuote) {
-      current += char;
-      if (char === '\\' && next != null) {
-        current += next;
-        index += 1;
+      current += ch;
+      if (code === 92 && index + 1 < text.length) {
+        current += text.slice(index + 1, index + 2);
+        index = (index + 2) | 0;
         continue;
       }
-      if (char === '"') {
+      if (code === 34) {
         inDoubleQuote = false;
       }
+      index = (index + 1) | 0;
       continue;
     }
 
-    if (char === "'") {
-      current += char;
+    if (code === 39) {
+      current += ch;
       inSingleQuote = true;
+      index = (index + 1) | 0;
       continue;
     }
 
-    if (char === '"') {
-      current += char;
+    if (code === 34) {
+      current += ch;
       inDoubleQuote = true;
+      index = (index + 1) | 0;
       continue;
     }
 
-    if (char === '(') {
+    if (code === 40) {
       depth += 1;
       if (depth > 1) {
-        current += char;
+        current += ch;
       }
+      index = (index + 1) | 0;
       continue;
     }
 
-    if (char === ')') {
+    if (code === 41) {
       depth -= 1;
       if (depth === 0) {
         const finalArg = current.trim();
@@ -456,20 +584,23 @@ function readMacroInvocation(text, openParenIndex) {
         }
         return {
           args,
-          endIndex: index + 1
+          endIndex: (index + 1) | 0
         };
       }
-      current += char;
+      current += ch;
+      index = (index + 1) | 0;
       continue;
     }
 
-    if (char === ',' && depth === 1) {
+    if (code === 44 && depth === 1) {
       args.push(current.trim());
       current = '';
+      index = (index + 1) | 0;
       continue;
     }
 
-    current += char;
+    current += ch;
+    index = (index + 1) | 0;
   }
 
   return null;
@@ -477,34 +608,75 @@ function readMacroInvocation(text, openParenIndex) {
 
 function expandFunctionMacro(macro, args) {
   let expanded = String(macro.body || '');
-  const rawArgsByParam = new Map();
-  const cookedArgsByParam = new Map();
-
-  for (let index = 0; index < macro.params.length; index += 1) {
-    const param = macro.params[index];
-    const rawValue = String(args[index] || '').trim();
-    rawArgsByParam.set(param, rawValue);
-    cookedArgsByParam.set(param, `(${rawValue})`);
-  }
+  const params = macro.params || [];
 
   // Token pasting (##): concatenate raw argument tokens before regular substitution.
-  expanded = expanded.replace(/\b([A-Za-z_]\w*)\b\s*##\s*\b([A-Za-z_]\w*)\b/g, (_match, left, right) => {
-    const leftValue = rawArgsByParam.has(left) ? rawArgsByParam.get(left) : left;
-    const rightValue = rawArgsByParam.has(right) ? rawArgsByParam.get(right) : right;
-    return `${String(leftValue || '').trim()}${String(rightValue || '').trim()}`;
-  });
-
-  // Stringification (#): preserve the raw argument spelling in a string literal.
-  for (const param of macro.params) {
-    const rawValue = String(rawArgsByParam.get(param) || '');
-    const stringified = '"' + rawValue.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
-    expanded = expanded.replace(new RegExp(`#\\s*\\b${escapeRegex(param)}\\b`, 'g'), stringified);
+  if (expanded.indexOf('##') !== -1) {
+    expanded = expanded.replace(/\b([A-Za-z_]\w*)\b\s*##\s*\b([A-Za-z_]\w*)\b/g, (_match, left, right) => {
+      let leftValue = left;
+      let rightValue = right;
+      for (let pi = 0; pi < params.length; pi += 1) {
+        if (params[pi] === left) leftValue = String(args[pi] || '').trim();
+        if (params[pi] === right) rightValue = String(args[pi] || '').trim();
+      }
+      return `${String(leftValue || '').trim()}${String(rightValue || '').trim()}`;
+    });
   }
 
-  for (const param of macro.params) {
-    const value = cookedArgsByParam.get(param) || '(0)';
-    expanded = expanded.replace(new RegExp(`\\b${escapeRegex(param)}\\b`, 'g'), value);
+  // Stringification (#) and parameter substitution without dynamic RegExp or Map.get.
+  let out = '';
+  let idx = 0;
+  while (idx < expanded.length) {
+    const chCode = expanded.charCodeAt(idx);
+    if (chCode === 35) {
+      let j = idx + 1;
+      while (j < expanded.length && (expanded.charCodeAt(j) === 32 || expanded.charCodeAt(j) === 9)) j += 1;
+      if (j < expanded.length && isIdentStartCode(expanded.charCodeAt(j))) {
+        let k = j + 1;
+        while (k < expanded.length && isIdentCharCode(expanded.charCodeAt(k))) k += 1;
+        const name = expanded.slice(j, k);
+        let foundIdx = -1;
+        for (let pi = 0; pi < params.length; pi += 1) {
+          if (params[pi] === name) {
+            foundIdx = pi;
+            break;
+          }
+        }
+        if (foundIdx >= 0) {
+          const rawValue = String(args[foundIdx] || '').trim();
+          out += '"' + rawValue.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+          idx = k;
+          continue;
+        }
+      }
+      out += '#';
+      idx += 1;
+      continue;
+    }
+    if (isIdentStartCode(chCode)) {
+      let k = idx + 1;
+      while (k < expanded.length && isIdentCharCode(expanded.charCodeAt(k))) k += 1;
+      const ident = expanded.slice(idx, k);
+      let foundIdx = -1;
+      for (let pi = 0; pi < params.length; pi += 1) {
+        if (params[pi] === ident) {
+          foundIdx = pi;
+          break;
+        }
+      }
+      if (foundIdx >= 0) {
+        const rawValue = String(args[foundIdx] || '').trim();
+        out += `(${rawValue})`;
+      } else {
+        out += ident;
+      }
+      idx = k;
+      continue;
+    }
+    out += expanded.slice(idx, idx + 1);
+    idx += 1;
   }
+  expanded = out;
 
   return expanded ? `(${expanded})` : '';
 }
@@ -710,7 +882,9 @@ function preprocessCSource(source, options = {}) {
   // parser/compiler pipeline relies on textual rewrites for typedef aliases,
   // pointer/function-pointer aliases, and a few token-shape compat paths.
   let text = injectAnonymousTypedefTags(joinLineContinuations(source));
-  const { macros, text: withoutDirectives } = processPreprocessorDirectives(text, options);
+  const ppRes = processPreprocessorDirectives(text, options);
+  const macros = ppRes.macros;
+  const withoutDirectives = ppRes.text;
   text = expandMacros(withoutDirectives, macros);
 
   const typedefAliases = collectTypedefAliases(text);
@@ -722,13 +896,15 @@ function preprocessCSource(source, options = {}) {
     (_match, returnType, aliasName, _params, targetName) => {
       functionPointerAliases.set(aliasName, targetName);
       const normalizedType = String(returnType || 'int').trim().replace(/\s+/g, ' ');
-      return `${normalizedType} *${aliasName} = 0;`;
+      return normalizedType + ' *' + aliasName + ' = 0;';
     }
   );
 
-  for (const [aliasName, targetName] of functionPointerAliases.entries()) {
-    text = text.replace(new RegExp(`\\(\\s*\\*\\s*${escapeRegex(aliasName)}\\s*\\)\\s*\\(`, 'g'), `${targetName}(`);
-    text = text.replace(new RegExp(`\\b${escapeRegex(aliasName)}\\s*\\(`, 'g'), `${targetName}(`);
+  for (const entry of functionPointerAliases.entries()) {
+    const aliasName = entry[0];
+    const targetName = entry[1];
+    text = text.replace(new RegExp('\\(\\s*\\*\\s*' + escapeRegex(aliasName) + '\\s*\\)\\s*\\(', 'g'), targetName + '(');
+    text = text.replace(new RegExp('\\b' + escapeRegex(aliasName) + '\\s*\\(', 'g'), targetName + '(');
   }
 
   let result = '';
@@ -837,16 +1013,16 @@ function preprocessCSource(source, options = {}) {
     }
 
     if (char === "'") {
-      let literal = char;
+      let literal = `${char}`;
       let cursor = index + 1;
       let closed = false;
 
       while (cursor < text.length) {
         const current = text[cursor];
-        literal += current;
+        literal = `${literal}${current}`;
 
         if (current === '\\' && cursor + 1 < text.length) {
-          literal += text[cursor + 1];
+          literal = `${literal}${text[cursor + 1]}`;
           cursor += 2;
           continue;
         }
@@ -860,7 +1036,7 @@ function preprocessCSource(source, options = {}) {
 
       if (closed) {
         try {
-          result += String(parseCCharacterLiteral(literal));
+          result += `${parseCCharacterLiteral(literal) | 0}`;
           index = cursor;
           lineHasOnlyWhitespace = false;
           continue;
