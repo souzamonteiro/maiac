@@ -2005,7 +2005,10 @@ function buildGlobalInitializerExpression(initializerNode, globalDef, moduleMode
   if (assignmentExpression && !hasStringLiteral && (['i32', 'i64'].includes(globalDef.watType) || hasConstantCast)) {
     const value = evaluateConstantExpression(assignmentExpression, moduleModel ? moduleModel.enumValues : new Map());
     const opcode = `${globalDef.watType}.const`;
-    return `(${opcode} ${value | 0})`;
+    const formatted = globalDef.watType === 'i64'
+      ? Math.trunc(Number(value) || 0)
+      : ((globalDef.watType === 'f32' || globalDef.watType === 'f64') ? (Number(value) || 0) : (value | 0));
+    return `(${opcode} ${formatted})`;
   }
 
   const charConstant = findFirstTerminal(initializerNode, 'CharacterConstant');
@@ -2023,7 +2026,7 @@ function buildGlobalInitializerExpression(initializerNode, globalDef, moduleMode
       return `(f64.const ${numericValue})`;
     }
     if (globalDef.watType === 'i64') {
-      return `(i64.const ${Math.trunc(numericValue) | 0})`;
+      return `(i64.const ${Math.trunc(numericValue)})`;
     }
     return `(i32.const ${Math.trunc(numericValue) | 0})`;
   }
@@ -2438,7 +2441,8 @@ function ensureImportedFunction(moduleModel, options = {}) {
  */
 function parseHostExternName(name) {
   if (!name || !String(name).startsWith('__')) return null;
-  const body = String(name).slice(2); // strip leading __
+  let body = '';
+  body = String(name).slice(2); // strip leading __
   const parts = body.split('__').filter(Boolean);
   if (parts.length === 0) return null;
   const isMaiaAbiImport = parts[0] === 'maia' && parts.length >= 3;
@@ -3544,7 +3548,8 @@ function compileAggregateInitializerToAddress(targetInfo, initializerNode, addre
   }
 
   const initializerValues = flattenInitializerSequence(initializerNode);
-  const state = { index: 0 };
+  const state = {};
+  state.index = 0;
   const instructions = consumeAggregateInitializerValuesToAddress(
     targetInfo,
     initializerValues,
@@ -7939,7 +7944,8 @@ function staticAggWrite(ctx, type, node, at) {
       throw new CompilationError('Static designated initializers are not supported yet', ctx.target.sourceName);
     entryInitializers.push(entries[ei].initializer);
   }
-  const state = { index: 0 };
+  const state = {};
+  state.index = 0;
   staticAggConsume(ctx, type, entryInitializers, state, at);
   if (state.index < entries.length)
     throw new CompilationError('Too many static initializer elements', ctx.target.sourceName);

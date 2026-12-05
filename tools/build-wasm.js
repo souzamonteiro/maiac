@@ -333,7 +333,6 @@ function maiacEncodeScalarBytes(value, watType) {
     .replace(/const\s+fs\s*=\s*require\(['"]fs['"]\);\s*/, '')
     .replace(/const\s+path\s*=\s*require\(['"]path['"]\);\s*/, '')
     .replace(/try\s*\{\s*return\s*!!Function\([\s\S]*?\}\s*catch\s*\([^)]*\)\s*\{\s*return\s*false;\s*\}/, 'return Number(expr) ? true : false;');
-  ppSrc = removeTryKeywordBlocks(ppSrc);
 
   let wtSrc = stripExports(readComp('wat-templates.js'))
     .replace(/^'use strict';\s*\r?\n?/, '');
@@ -368,13 +367,7 @@ function maiacEncodeScalarBytes(value, watType) {
     .replace(/new\s+WebAssembly\.Module\(wasm\)/g, 'null')
     .replace(/\bfunction\s+parseArguments\s*\([\s\S]*$/, '');
 
-  ccSrc = ccSrc.replace(/\btry\s*\{\s*\n\s*const lvalue = resolveLValue\(primaryExpression \|\| node, context\);\s*\n\s*return emitUpdateLValueInstructions\([^)]*\);\s*\n\s*\}\s*catch\s*\(error\)\s*\{\s*\n[\s\S]*?throw error;\s*\n\s*\}/, 'const targetName = extractIdentifierFromNode(primaryExpression);\n    if (targetName) {\n      return emitUpdateInstructions(targetName, delta, context, { prefix: false, keepValue });\n    }\n    const lvalue = resolveLValue(primaryExpression || node, context);\n    return emitUpdateLValueInstructions(lvalue, delta, context, { prefix: false, keepValue });');
-  ccSrc = removeTryKeywordBlocks(ccSrc);
-  while (true) {
-    const nextCc = removeTryKeywordBlocks(ccSrc);
-    if (nextCc === ccSrc) break;
-    ccSrc = nextCc;
-  }
+  // Keep try/catch intact in c-compiler.js (lowered by MaiaCpp)
 
   let bundle = [
     helpers,
@@ -428,8 +421,8 @@ execFileSync(
 console.log('[3/6] Transpiling C++ -> C...');
 const cppStdout = execFileSync(
   process.execPath,
-  [path.join(MAIAJS_DIR, 'maiacpp/compiler/cpp-compiler.js'), bundleCpp],
-  { cwd: MAIAJS_DIR, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+  [path.resolve(ROOT_DIR, '../maiacpp/compiler/cpp-compiler.js'), bundleCpp],
+  { cwd: path.resolve(ROOT_DIR, '../maiacpp'), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
 );
 if (cppStdout.includes('Parser falhou')) {
   const errLine = cppStdout.split(/\r?\n/).find(l => l.includes('at line ') || l.includes('Parser falhou')) || 'C++ parse failed';

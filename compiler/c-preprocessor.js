@@ -94,7 +94,8 @@ function injectAnonymousTypedefTags(source) {
   const text = `${source || ''}`;
   const openBrace = String.fromCharCode(123);
   const closeBrace = String.fromCharCode(125);
-  let out = '';
+  const parts = [];
+  let chunkStart = 0 | 0;
   let i = 0;
   while (i < text.length) {
     const c = text.charCodeAt(i) | 0;
@@ -126,8 +127,10 @@ function injectAnonymousTypedefTags(source) {
                   r = skipWs(text, aliasEnd) | 0;
                   if (r < text.length && text.charCodeAt(r) === 59) {
                     const tag = synthesizeTypedefTag(kindName, aliasName);
-                    out += `typedef ${kindName} ${tag} ${openBrace}${body}${closeBrace} ${aliasName};`;
+                    if (i > chunkStart) parts.push(text.slice(chunkStart, i));
+                    parts.push(`typedef ${kindName} ${tag} ${openBrace}${body}${closeBrace} ${aliasName};`);
                     i = (r + 1) | 0;
+                    chunkStart = i;
                     continue;
                   }
                 }
@@ -136,14 +139,14 @@ function injectAnonymousTypedefTags(source) {
           }
         }
       }
-      out += kw;
       i = kwEnd;
       continue;
     }
-    out += text.slice(i, i + 1);
     i = (i + 1) | 0;
   }
-  return out;
+  if (chunkStart === 0) return text;
+  if (chunkStart < text.length) parts.push(text.slice(chunkStart));
+  return parts.join('');
 }
 
 function collectNamedAggregateTags(source) {
@@ -703,20 +706,20 @@ function expandStdargBuiltinMacro(name, args) {
 }
 
 function expandMacrosOnce(source, macros) {
-  let result = '';
-  let index = 0;
+  const parts = [];
+  let chunkStart = 0 | 0;
+  let index = 0 | 0;
   let inSingleQuote = false;
   let inDoubleQuote = false;
   let inLineComment = false;
   let inBlockComment = false;
 
   while (index < source.length) {
-    const char = source[index];
-    const next = source[index + 1];
+    const chCode = source.charCodeAt(index) | 0;
+    const nextCode = index + 1 < source.length ? (source.charCodeAt(index + 1) | 0) : -1;
 
     if (inLineComment) {
-      result += char;
-      if (char === '\n') {
+      if (chCode === 10) {
         inLineComment = false;
       }
       index += 1;
@@ -724,9 +727,7 @@ function expandMacrosOnce(source, macros) {
     }
 
     if (inBlockComment) {
-      result += char;
-      if (char === '*' && next === '/') {
-        result += '/';
+      if (chCode === 42 && nextCode === 47) {
         index += 2;
         inBlockComment = false;
         continue;
@@ -736,13 +737,11 @@ function expandMacrosOnce(source, macros) {
     }
 
     if (inSingleQuote) {
-      result += char;
-      if (char === '\\' && next != null) {
-        result += next;
+      if (chCode === 92 && nextCode >= 0) {
         index += 2;
         continue;
       }
-      if (char === "'") {
+      if (chCode === 39) {
         inSingleQuote = false;
       }
       index += 1;
@@ -750,50 +749,44 @@ function expandMacrosOnce(source, macros) {
     }
 
     if (inDoubleQuote) {
-      result += char;
-      if (char === '\\' && next != null) {
-        result += next;
+      if (chCode === 92 && nextCode >= 0) {
         index += 2;
         continue;
       }
-      if (char === '"') {
+      if (chCode === 34) {
         inDoubleQuote = false;
       }
       index += 1;
       continue;
     }
 
-    if (char === '/' && next === '/') {
-      result += '//';
+    if (chCode === 47 && nextCode === 47) {
       index += 2;
       inLineComment = true;
       continue;
     }
 
-    if (char === '/' && next === '*') {
-      result += '/*';
+    if (chCode === 47 && nextCode === 42) {
       index += 2;
       inBlockComment = true;
       continue;
     }
 
-    if (char === "'") {
-      result += char;
+    if (chCode === 39) {
       index += 1;
       inSingleQuote = true;
       continue;
     }
 
-    if (char === '"') {
-      result += char;
+    if (chCode === 34) {
       index += 1;
       inDoubleQuote = true;
       continue;
     }
 
-    if (/[A-Za-z_]/.test(char)) {
+    if (isIdentStartCode(chCode)) {
       let cursor = index + 1;
-      while (cursor < source.length && /[A-Za-z0-9_]/.test(source[cursor])) {
+      while (cursor < source.length && isIdentCharCode(source.charCodeAt(cursor) | 0)) {
         cursor += 1;
       }
 
@@ -801,50 +794,52 @@ function expandMacrosOnce(source, macros) {
       const macro = macros.get(identifier);
 
       if (!macro) {
-        result += identifier;
         index = cursor;
         continue;
       }
 
       if (macro.kind === 'object') {
-        result += macro.body ? `(${macro.body})` : '1';
+        if (index > chunkStart) parts.push(source.slice(chunkStart, index));
+        parts.push(macro.body ? `(${macro.body})` : '1');
         index = cursor;
+        chunkStart = index;
         continue;
       }
 
       let callIndex = cursor;
-      while (callIndex < source.length && /\s/.test(source[callIndex])) {
+      while (callIndex < source.length && (source.charCodeAt(callIndex) === 32 || source.charCodeAt(callIndex) === 9 || source.charCodeAt(callIndex) === 10 || source.charCodeAt(callIndex) === 13)) {
         callIndex += 1;
       }
 
-      if (source[callIndex] !== '(') {
-        result += identifier;
+      if (source.charCodeAt(callIndex) !== 40) {
         index = cursor;
         continue;
       }
 
       const invocation = readMacroInvocation(source, callIndex);
       if (!invocation) {
-        result += identifier;
         index = cursor;
         continue;
       }
 
+      if (index > chunkStart) parts.push(source.slice(chunkStart, index));
       const stdargBuiltin = expandStdargBuiltinMacro(identifier, invocation.args);
       if (stdargBuiltin != null) {
-        result += stdargBuiltin;
+        parts.push(stdargBuiltin);
       } else {
-        result += expandFunctionMacro(macro, invocation.args);
+        parts.push(expandFunctionMacro(macro, invocation.args));
       }
       index = invocation.endIndex;
+      chunkStart = index;
       continue;
     }
 
-    result += char;
     index += 1;
   }
 
-  return result;
+  if (chunkStart === 0) return source;
+  if (chunkStart < source.length) parts.push(source.slice(chunkStart));
+  return parts.join('');
 }
 
 function expandMacros(source, macros) {
@@ -922,7 +917,7 @@ function preprocessCSource(source, options = {}) {
     text = text.replace(new RegExp('\\b' + escapeRegex(aliasName) + '\\s*\\(', 'g'), targetName + '(');
   }
 
-  let result = '';
+  const parts = [];
   let index = 0;
   let inSingleQuote = false;
   let inDoubleQuote = false;
@@ -939,11 +934,11 @@ function preprocessCSource(source, options = {}) {
 
     if (inPreprocessor) {
       if (char === '\n') {
-        result += '\n';
+        parts.push('\n');
         inPreprocessor = false;
         lineHasOnlyWhitespace = true;
       } else {
-        result += ' ';
+        parts.push(' ');
       }
       index += 1;
       continue;
@@ -951,11 +946,11 @@ function preprocessCSource(source, options = {}) {
 
     if (inLineComment) {
       if (char === '\n') {
-        result += '\n';
+        parts.push('\n');
         inLineComment = false;
         lineHasOnlyWhitespace = true;
       } else {
-        result += ' ';
+        parts.push(' ');
       }
       index += 1;
       continue;
@@ -963,12 +958,12 @@ function preprocessCSource(source, options = {}) {
 
     if (inBlockComment) {
       if (char === '*' && next === '/') {
-        result += '  ';
+        parts.push('  ');
         index += 2;
         inBlockComment = false;
         continue;
       }
-      result += char === '\n' ? '\n' : ' ';
+      parts.push(char === '\n' ? '\n' : ' ');
       if (char === '\n') {
         lineHasOnlyWhitespace = true;
       }
@@ -977,9 +972,9 @@ function preprocessCSource(source, options = {}) {
     }
 
     if (inSingleQuote) {
-      result += char;
+      parts.push(char);
       if (char === '\\' && next != null) {
-        result += next;
+        parts.push(next);
         index += 2;
         continue;
       }
@@ -992,9 +987,9 @@ function preprocessCSource(source, options = {}) {
     }
 
     if (inDoubleQuote) {
-      result += char;
+      parts.push(char);
       if (char === '\\' && next != null) {
-        result += next;
+        parts.push(next);
         index += 2;
         continue;
       }
@@ -1007,21 +1002,21 @@ function preprocessCSource(source, options = {}) {
     }
 
     if (lineHasOnlyWhitespace && char === '#') {
-      result += ' ';
+      parts.push(' ');
       index += 1;
       inPreprocessor = true;
       continue;
     }
 
     if (char === '/' && next === '/') {
-      result += '  ';
+      parts.push('  ');
       index += 2;
       inLineComment = true;
       continue;
     }
 
     if (char === '/' && next === '*') {
-      result += '  ';
+      parts.push('  ');
       index += 2;
       inBlockComment = true;
       continue;
@@ -1051,19 +1046,19 @@ function preprocessCSource(source, options = {}) {
 
       if (closed) {
         try {
-          result += `${parseCCharacterLiteral(literal) | 0}`;
+          parts.push(`${parseCCharacterLiteral(literal) | 0}`);
           index = cursor;
           lineHasOnlyWhitespace = false;
           continue;
         } catch (_error) {
-          result += literal;
+          parts.push(literal);
           index = cursor;
           lineHasOnlyWhitespace = false;
           continue;
         }
       }
 
-      result += char;
+      parts.push(char);
       inSingleQuote = true;
       index += 1;
       lineHasOnlyWhitespace = false;
@@ -1071,16 +1066,16 @@ function preprocessCSource(source, options = {}) {
     }
 
     if (char === '"') {
-      result += char;
+      parts.push(char);
       inDoubleQuote = true;
       index += 1;
       lineHasOnlyWhitespace = false;
       continue;
     }
 
-    if (/[A-Za-z_]/.test(char)) {
+    if (isIdentStartCode(char.charCodeAt(0) | 0)) {
       let cursor = index + 1;
-      while (cursor < text.length && /[A-Za-z0-9_]/.test(text[cursor])) {
+      while (cursor < text.length && isIdentCharCode(text.charCodeAt(cursor) | 0)) {
         cursor += 1;
       }
 
@@ -1092,7 +1087,7 @@ function preprocessCSource(source, options = {}) {
       const allowTypedefSubstitution = !inTypedefStatement || typedefBraceDepth > 0;
 
       if (allowTypedefSubstitution && strippedKeywords.has(identifier)) {
-        result += ' '.repeat(identifier.length);
+        parts.push(' '.repeat(identifier.length));
       } else if (allowTypedefSubstitution && typedefAliases.has(identifier)) {
         let replacement = '';
         const rawRepl = typedefAliases.get(identifier);
@@ -1104,12 +1099,12 @@ function preprocessCSource(source, options = {}) {
         if ((beginsWithStruct && previousIdentifier === 'struct') ||
             (beginsWithUnion && previousIdentifier === 'union') ||
             (beginsWithEnum && previousIdentifier === 'enum')) {
-          result += identifier;
+          parts.push(identifier);
         } else {
-          result += replacement;
+          parts.push(replacement);
         }
       } else {
-        result += identifier;
+        parts.push(identifier);
       }
 
       index = cursor;
@@ -1117,13 +1112,14 @@ function preprocessCSource(source, options = {}) {
       continue;
     }
 
-    if (/[0-9]/.test(char)) {
-      const previous = index > 0 ? text[index - 1] : '';
-      if (!/[A-Za-z0-9_.]/.test(previous || '')) {
-        const remaining = text.slice(index);
+    const chCode = char.charCodeAt(0) | 0;
+    if (chCode >= 48 && chCode <= 57) {
+      const prevCode = index > 0 ? (text.charCodeAt(index - 1) | 0) : 0;
+      if (!isIdentCharCode(prevCode) && prevCode !== 46) {
+        const remaining = text.slice(index, index + 64);
         const numericMatch = remaining.match(/^(0[xX][0-9a-fA-F]+|0[bB][01]+|0[0-7]+|[0-9]+)([uUlL]+)?\b/);
         if (numericMatch && (numericMatch[2] || /^0[xXbB]/.test(numericMatch[1]) || /^0[0-7]+$/.test(numericMatch[1]))) {
-          result += String(parseCIntegerLiteral(numericMatch[1])) + (numericMatch[2] || '');
+          parts.push(String(parseCIntegerLiteral(numericMatch[1])) + (numericMatch[2] || ''));
           index += numericMatch[0].length;
           lineHasOnlyWhitespace = false;
           continue;
@@ -1131,7 +1127,7 @@ function preprocessCSource(source, options = {}) {
       }
     }
 
-    result += char;
+    parts.push(char);
     if (inTypedefStatement && char === '{') {
       typedefBraceDepth += 1;
     } else if (inTypedefStatement && char === '}') {
@@ -1142,13 +1138,13 @@ function preprocessCSource(source, options = {}) {
     }
     if (char === '\n') {
       lineHasOnlyWhitespace = true;
-    } else if (!/\s/.test(char)) {
+    } else if (chCode !== 32 && chCode !== 9 && chCode !== 13) {
       lineHasOnlyWhitespace = false;
     }
     index += 1;
   }
 
-  return result;
+  return parts.join('');
 }
 
 module.exports = {

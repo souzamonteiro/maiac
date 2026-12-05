@@ -36,7 +36,7 @@ const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'maiac-static-constant-cast
 try {
   const checks=cases.flatMap((_,i)=>[`aggregate_${i}`,`local_${i}`,`scalar_${i}_check`]);
   const file=path.join(temporary,'native.c'),binary=path.join(temporary,'native');
-  fs.writeFileSync(file,source+'\nint main(void){'+checks.map((name,i)=>`if(${name}()!=${cases[Math.floor(i/3)][3]}) return ${i+1};`).join('')+'return 0;}');
+  fs.writeFileSync(file,source+'\nint main(void){'+checks.map((name,i)=>`if(${name}()!=${cases[Math.floor(i/3)][3]}) return ${i+1};`).join('')+'return 0;}\n');
   execFileSync(process.env.CC||'clang',['-std=c89','-pedantic-errors','-O1','-fsanitize=address,undefined',file,'-o',binary]);
   execFileSync(binary);
   const compiled=compileSource(source,{validate:true});

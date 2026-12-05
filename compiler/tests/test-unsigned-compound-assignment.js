@@ -36,7 +36,7 @@ const source = 'unsigned int unsigned_divisor(void){return 2;}\n'+definitions+'\
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(),'maiac-unsigned-compound-'));
 try {
   const file=path.join(temporary,'native.c'), native=path.join(temporary,'native');
-  fs.writeFileSync(file,source+'\nint main(void) {\n'+cases.map((_,i)=>`if (!case_${i}()) return ${i+1};`).join('\n')+'\nreturn global_case()?0:99;}');
+  fs.writeFileSync(file,source+'\nint main(void) {\n'+cases.map((_,i)=>`if (!case_${i}()) return ${i+1};`).join('\n')+'\nreturn global_case()?0:99;}\n');
   execFileSync(process.env.CC||'clang',['-std=c89','-pedantic-errors',file,'-o',native]);
   execFileSync(native);
   const compiled=compileSource(source,{validate:true});

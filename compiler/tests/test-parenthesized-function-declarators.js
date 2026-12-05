@@ -55,7 +55,8 @@ try {
     assert.equal(result.module.functionsByName.get(functionName), result.module.functions.find(fn => fn.sourceName === functionName), name);
     assert.equal(result.module.globals.some(global => global.sourceName === functionName), false, name);
     const module = new WebAssembly.Module(result.wasm);
-    assert.equal(WebAssembly.Module.exports(module).filter(e => e.name === functionName).length, 1, name);
+    const expectedExports = name.startsWith('static ') ? 0 : 1;
+    assert.equal(WebAssembly.Module.exports(module).filter(e => e.name === functionName).length, expectedExports, name);
     const instance = new WebAssembly.Instance(module);
     assert.equal(instance.exports.test_entry(), 1, name);
     assert.equal(instance.exports.test_entry(), 1, name + ' repeated');

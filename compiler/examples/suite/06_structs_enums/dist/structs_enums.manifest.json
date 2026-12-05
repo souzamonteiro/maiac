@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T18:01:35.195Z",
+  "generatedAt": "2026-12-05T17:09:21.772Z",
   "input": "/home/roberto/projects/maiac/compiler/examples/suite/06_structs_enums/structs_enums.c",
   "outDir": "/home/roberto/projects/maiac/compiler/examples/suite/06_structs_enums/dist",
   "appName": "structs_enums",
