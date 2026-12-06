@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T17:09:22.583Z",
+  "generatedAt": "2026-12-06T00:47:23.974Z",
   "input": "/home/roberto/projects/maiac/compiler/examples/suite/11_host_extern/host_extern.c",
   "outDir": "/home/roberto/projects/maiac/compiler/examples/suite/11_host_extern/dist",
   "appName": "host_extern",

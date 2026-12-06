@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T17:09:20.926Z",
+  "generatedAt": "2026-12-06T00:47:22.691Z",
   "input": "/home/roberto/projects/maiac/compiler/examples/suite/02_control_flow/control_flow.c",
   "outDir": "/home/roberto/projects/maiac/compiler/examples/suite/02_control_flow/dist",
   "appName": "control_flow",

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T17:09:22.706Z",
+  "generatedAt": "2026-12-06T00:47:24.086Z",
   "input": "/home/roberto/projects/maiac/compiler/examples/suite/12_stdio_console/stdio_console.c",
   "outDir": "/home/roberto/projects/maiac/compiler/examples/suite/12_stdio_console/dist",
   "appName": "stdio_console",
