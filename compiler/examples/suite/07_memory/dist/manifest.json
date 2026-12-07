@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T21:56:12.007Z",
+  "generatedAt": "2026-12-07T22:17:59.065Z",
   "input": "/home/roberto/projects/maiac/compiler/examples/suite/07_memory/memory.c",
   "outDir": "/home/roberto/projects/maiac/compiler/examples/suite/07_memory/dist",
   "appName": "memory",
