@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T00:47:23.187Z",
+  "generatedAt": "2026-12-07T20:34:57.378Z",
   "input": "/home/roberto/projects/maiac/compiler/examples/suite/05_pointers/pointers.c",
   "outDir": "/home/roberto/projects/maiac/compiler/examples/suite/05_pointers/dist",
   "appName": "pointers",
